@@ -1,0 +1,53 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js
+.next/
+out/
+frontend-out/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# build output
+dist/
+build/
+backend-dist/
+llm-runtime-dist/
+llm-model-dist/
+whisper-dist/
+installer/Output/
+*.spec.bak
+
+# runtime data
+backend/data/
+data/
+uploads/
+processed/
+poppler_temp/
+*.db
+*.gguf
+
+# local env / secrets
+.env
+.env.local
+.env.*.local
+env.production
+
+# logs and temp files
+*.log
+server_err.log
+server_out.log
+
+# license keys
+keys/
+
+# editors / OS
+.DS_Store
+Thumbs.db
