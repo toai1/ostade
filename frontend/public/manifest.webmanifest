@@ -1,0 +1,68 @@
+{
+  "name": "Ostade — Legal practice platform",
+  "short_name": "Ostade",
+  "description": "The private practice platform for lawyers: matters, clients, documents, invoices, signatures and bar verification, with an offline law base.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0c1524",
+  "theme_color": "#0c1524",
+  "lang": "en",
+  "dir": "auto",
+  "categories": ["business", "productivity", "legal"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Matters",
+      "short_name": "Matters",
+      "description": "Open your matter files",
+      "url": "/matters/"
+    },
+    {
+      "name": "Client intake",
+      "short_name": "Intake",
+      "description": "Review incoming client requests",
+      "url": "/clients/"
+    },
+    {
+      "name": "Invoices",
+      "short_name": "Invoices",
+      "description": "Issue and track invoices",
+      "url": "/invoices/"
+    },
+    {
+      "name": "Search",
+      "short_name": "Search",
+      "description": "Search matters, clients and colleagues",
+      "url": "/search/"
+    }
+  ]
+}

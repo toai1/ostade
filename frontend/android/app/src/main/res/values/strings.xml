@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ostade</string>
+    <string name="title_activity_main">Ostade</string>
+    <string name="package_name">com.ostade.app</string>
+    <string name="custom_url_scheme">com.ostade.app</string>
+</resources>
