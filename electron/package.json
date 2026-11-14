@@ -1,0 +1,152 @@
+{
+  "name": "ostade-desktop",
+  "version": "1.1.0",
+  "description": "Ostade - the private network for lawyers",
+  "main": "main.js",
+  "author": {
+    "name": "Ostade",
+    "email": "support@ostade.app"
+  },
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "dist": "electron-builder --win --x64",
+    "dist:win": "electron-builder --win --x64",
+    "dist:mac": "electron-builder --mac --x64 --arm64",
+    "dist:linux": "electron-builder --linux --x64 --arm64"
+  },
+  "build": {
+    "appId": "com.ostade.app",
+    "productName": "Ostade",
+    "artifactName": "Ostade-${version}-${os}-${arch}.${ext}",
+    "copyright": "Copyright © 2026 Ostade",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "../build/electron-dist",
+      "buildResources": "."
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.ico",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend-dist",
+        "to": "backend",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../frontend-out",
+        "to": "frontend",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../whisper-dist",
+        "to": "whisper",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../llm-runtime-dist",
+        "to": "llm",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../llm-model-dist",
+        "to": "llm-model",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        },
+        {
+          "target": "dir",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Ostade",
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "artifactName": "Ostade-${version}-${os}-${arch}-NO-AI-MODEL.${ext}"
+    },
+    "mac": {
+      "icon": "icon.png",
+      "category": "public.app-category.business",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.inherit.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Ostade uses the microphone for offline speech input.",
+        "NSCameraUsageDescription": "Ostade uses the camera to scan documents.",
+        "NSDocumentsFolderUsageDescription": "Ostade opens documents you choose from your Documents folder.",
+        "NSDownloadsFolderUsageDescription": "Ostade opens files you choose from your Downloads folder."
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["x64", "arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64", "arm64"]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Ostade ${version}",
+      "iconSize": 100,
+      "contents": [
+        { "x": 140, "y": 220, "type": "file" },
+        { "x": 400, "y": 220, "type": "link", "path": "/Applications" }
+      ]
+    },
+    "linux": {
+      "icon": "icon.png",
+      "category": "Office",
+      "synopsis": "The private network for lawyers",
+      "description": "Ostade is a legal workspace with a law feed, lawyer profiles and a FileManager with PDF, Word, image and OCR tools. Documents are processed and stored on this device.",
+      "maintainer": "Ostade <support@ostade.app>",
+      "vendor": "Ostade",
+      "executableName": "ostade",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": ["x64", "arm64"]
+        },
+        {
+          "target": "deb",
+          "arch": ["x64", "arm64"]
+        }
+      ]
+    },
+    "deb": {
+      "priority": "optional",
+      "compression": "xz"
+    }
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  }
+}

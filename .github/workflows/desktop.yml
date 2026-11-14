@@ -1,0 +1,142 @@
+name: Desktop installers
+
+# Builds native installers on every supported platform/architecture.
+# PyInstaller and electron-builder cannot cross-compile, so each job runs on a
+# runner with the target OS + CPU and uploads its own artifacts.
+#
+# Push a tag (v1.0.0) to also attach every installer to a GitHub Release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      with_model:
+        description: "Bundle the ~2.4 GB local GGUF model"
+        type: boolean
+        default: false
+      with_whisper:
+        description: "Compile whisper.cpp speech engine"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "electron/**"
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - ".github/workflows/desktop.yml"
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            arch: x64
+            target: win
+          - name: macos-x64
+            os: macos-15-intel
+            arch: x64
+            target: macos
+          - name: macos-arm64
+            os: macos-15
+            arch: arm64
+            target: macos
+          - name: linux-x64
+            os: ubuntu-22.04
+            arch: x64
+            target: linux
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            arch: arm64
+            target: linux
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            electron/package-lock.json
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfuse2 rpm fakeroot
+
+      - name: Build installers
+        shell: bash
+        env:
+          OSTADE_MODEL_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.with_model || startsWith(github.ref, 'refs/tags/') }}
+          OSTADE_WHISPER_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.with_whisper || startsWith(github.ref, 'refs/tags/') }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signing is optional. Add the matching repository secrets to enable.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          ARGS="--target ${{ matrix.target }} --arch ${{ matrix.arch }}"
+          if [ "$OSTADE_MODEL_FLAG" = "true" ]; then ARGS="$ARGS --with-model"; fi
+          if [ "$OSTADE_WHISPER_FLAG" = "true" ]; then ARGS="$ARGS --with-whisper"; fi
+          python scripts/build_desktop.py $ARGS
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ostade-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build/electron-dist/*.exe
+            build/electron-dist/*.dmg
+            build/electron-dist/*.zip
+            build/electron-dist/*.AppImage
+            build/electron-dist/*.deb
+            build/electron-dist/*.blockmap
+            build/electron-dist/latest*.yml
+
+  release:
+    name: Attach installers to release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.dmg
+            artifacts/**/*.zip
+            artifacts/**/*.AppImage
+            artifacts/**/*.deb

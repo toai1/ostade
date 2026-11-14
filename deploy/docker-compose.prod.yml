@@ -1,0 +1,66 @@
+# Ostade — production compose file (not a local development setup).
+#
+# The UI is a static export built on the host and mounted read-only; the API
+# serves it from FRONTEND_DIR. Copy env.production.example to env.production and
+# fill it in before the first start.
+
+services:
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./env.production
+    environment:
+      ENVIRONMENT: production
+      BIND_HOST: 0.0.0.0
+      TRUST_PROXY_HEADERS: "true"
+      FRONTEND_DIR: /srv/frontend
+      DATABASE_URL: postgresql://ostade:${POSTGRES_PASSWORD}@db:5432/ostade
+    ports:
+      - "127.0.0.1:9876:9876"   # only nginx reaches this port
+    volumes:
+      - ostade_uploads:/app/uploads
+      - ostade_processed:/app/processed
+      - ../frontend-out:/srv/frontend:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9876/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ostade
+      POSTGRES_DB: ostade
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ostade_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ostade -d ostade"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Optional: Ostade's local model on the host (3 GB RAM, CPU only).
+  # Enable only if the server has the memory; otherwise leave it out and the
+  # assistant answers from the built-in law base.
+  # llm:
+  #   image: ghcr.io/ggerganov/llama.cpp:server
+  #   restart: unless-stopped
+  #   command: ["-m", "/models/qwen3-4b-instruct-2507-q4_k_m.gguf", "--host", "0.0.0.0", "--port", "8790", "-c", "4096"]
+  #   volumes:
+  #     - ../llm-model-dist/models:/models:ro
+  #   ports:
+  #     - "127.0.0.1:8790:8790"
+
+volumes:
+  ostade_uploads:
+  ostade_processed:
+  ostade_pgdata:

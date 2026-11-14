@@ -48,6 +48,15 @@ server_out.log
 # license keys
 keys/
 
+# local QA and generation artifacts
+tts/
+strings-report.txt
+test_ocr*.png
+test_exe_ocr.png
+tmp-llama.zip
+tmp_*.py
+DejaVuSans.pkl
+
 # editors / OS
 .DS_Store
 Thumbs.db
