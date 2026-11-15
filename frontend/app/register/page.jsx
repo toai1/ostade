@@ -61,6 +61,7 @@ export default function Register() {
           account_type: 'guest',
           organization_type: form.organization_type,
           organization: form.organization_type === 'company' ? form.organization : undefined,
+          country: form.jurisdiction,
           location: form.location,
         } : {
           email: form.email,
@@ -184,15 +185,30 @@ export default function Register() {
                   </div>
                 </div>
               </div>
-            ) : form.organization_type === 'company' && (
-              <div>
-                <label className="block text-sm font-medium text-primary-800 mb-2">Organisation / trading name</label>
-                <div className="relative">
-                  <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-primary-300" />
-                  <input name="organization" value={form.organization} onChange={update} className={inputClass} placeholder="Jonalna Trading LLC" />
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-primary-800 mb-2">Country</label>
+                  <div className="relative">
+                    <Scale className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-primary-300" />
+                    <select name="jurisdiction" value={form.jurisdiction} onChange={update} className={inputClass} required>
+                      <option value="">Select country</option>
+                      {JURISDICTIONS.map((j) => <option key={j} value={j}>{j}</option>)}
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-primary-400 mt-1">Ostade answers under this country&apos;s law by default.</p>
                 </div>
+                {form.organization_type === 'company' && (
+                  <div>
+                    <label className="block text-sm font-medium text-primary-800 mb-2">Organisation / trading name</label>
+                    <div className="relative">
+                      <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-primary-300" />
+                      <input name="organization" value={form.organization} onChange={update} className={inputClass} placeholder="Jonalna Trading LLC" />
+                    </div>
+                  </div>
+                )}
               </div>
- )}
+            )}
 
             <div className={`grid ${accountType === 'lawyer' ? 'sm:grid-cols-2' : 'grid-cols-1'} gap-4`}>
               <div>

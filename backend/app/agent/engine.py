@@ -32,6 +32,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from app.agent import jurisdiction as jur
+from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
 from app.agent.providers import ProviderConfig, resolve_provider
 from app.agent.speech import plain_speech
@@ -1040,7 +1042,10 @@ def _history_turns(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, st
         content = str(item.get("content") or item.get("message") or "").strip()
         if not content:
             continue
-        turns.append({"role": role, "content": content[:2400]})
+        # User turns may contain pasted sources; keep more of them so a
+        # follow-up can still see the links. Assistant answers stay short.
+        limit = 6000 if role == "user" else 2400
+        turns.append({"role": role, "content": content[:limit]})
     return turns[-12:]
 
 
@@ -1124,13 +1129,21 @@ _QUESTION_STARTERS = re.compile(
 )
 
 
-def _web_query(question: str) -> str:
-    query = re.sub(r"\s+", " ", (question or "").strip(" ?!.,;:"))
+def _web_query(question: str, country_name: Optional[str] = None) -> str:
+    # Never send a list of pasted URLs to a search engine as the query.
+    query = re.sub(
+        r"\s+", " ", member_sources.question_text(question or "").strip(" ?!.,;:")
+    )
     previous = None
     while previous != query:
         previous = query
         query = _QUESTION_STARTERS.sub("", query).strip()
-    return query[:160] or (question or "").strip()[:160]
+    query = query[:160] or (question or "").strip()[:160]
+    # A question that does not name a country is searched inside the member's
+    # own jurisdiction, so "divorce procedure" means their law, not Algeria's.
+    if country_name and not jur.detect_in_question(query):
+        query = f"{query} {country_name}"[:200]
+    return query
 
 
 async def _ddg_sources(query: str, limit: int = 3) -> List[Dict[str, str]]:
@@ -1365,11 +1378,15 @@ def _web_citations(sources: Sequence[Dict[str, str]]) -> List[Dict[str, str]]:
 
 
 async def _web_lookup_many(
-    question: str, lang: str, limit: int = 3, timeout: float = 7.0
+    question: str,
+    lang: str,
+    limit: int = 3,
+    timeout: float = 7.0,
+    country: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """Look up public sources, reusing saved results before touching the network."""
     global _web_offline_until
-    query = _web_query(question)
+    query = _web_query(question, jur.country_name(country) if country else None)
     if not query:
         return []
     cached = _cached_web_sources(query, lang)
@@ -1416,14 +1433,16 @@ async def _web_lookup_many(
     return []
 
 
-async def _web_lookup(question: str, lang: str) -> Optional[Dict[str, str]]:
-    """Best-effort public lookup for questions outside the Algerian-law base."""
-    sources = await _web_lookup_many(question, lang, limit=1, timeout=7.0)
+async def _web_lookup(
+    question: str, lang: str, country: Optional[str] = None
+) -> Optional[Dict[str, str]]:
+    """Best-effort public lookup for questions outside the curated law base."""
+    sources = await _web_lookup_many(question, lang, limit=1, timeout=7.0, country=country)
     return sources[0] if sources else None
 
 
 async def _lookup_for_turn(
-    question: str, lang: str, fast: bool = False
+    question: str, lang: str, fast: bool = False, country: Optional[str] = None
 ) -> List[Dict[str, str]]:
     """Web sources for one answer.
 
@@ -1432,37 +1451,150 @@ async def _lookup_for_turn(
     hostage by a slow site. Typed turns keep the full timeout.
     """
     if not fast:
-        return await _web_lookup_many(question, lang, limit=3, timeout=6.0)
-    cached = _cached_web_sources(_web_query(question), lang)
+        return await _web_lookup_many(question, lang, limit=3, timeout=6.0, country=country)
+    cached = _cached_web_sources(
+        _web_query(question, jur.country_name(country) if country else None), lang
+    )
     if cached:
         return cached[:3]
-    return await _web_lookup_many(question, lang, limit=3, timeout=2.5)
+    return await _web_lookup_many(question, lang, limit=3, timeout=2.5, country=country)
 
 
-def _general_answer(question: str, lang: str, wiki: Any) -> Dict[str, Any]:
+def _provided_copy(lang: str) -> Dict[str, str]:
+    table = {
+        "ar": {
+            "heading": "المصادر التي قدّمتها",
+            "note": (
+                "**مصادر قدّمتها** — هذه الإجابة مبنية على المواد التي قدّمتها. "
+                "تحقّق من النص الرسمي قبل الاعتماد عليها."
+            ),
+            "unread": "تعذّر قراءة هذه الروابط:",
+            "pasted": "نص مُلصق",
+            "uploaded": "وثيقة مرفوعة",
+            "source": "مصدر قدّمه المستخدم",
+        },
+        "fr": {
+            "heading": "Sources que vous avez fournies",
+            "note": (
+                "**Sources fournies** — cette réponse s'appuie sur les documents que vous "
+                "avez fournis. Vérifiez le texte officiel avant de vous y fier."
+            ),
+            "unread": "Ces liens n'ont pas pu être lus :",
+            "pasted": "Texte collé",
+            "uploaded": "Document déposé",
+            "source": "Source fournie",
+        },
+        "en": {
+            "heading": "Sources you provided",
+            "note": (
+                "**Sources you provided** — this answer is based on the material you "
+                "supplied. Verify it against the official text before relying on it."
+            ),
+            "unread": "These links could not be read:",
+            "pasted": "Pasted text",
+            "uploaded": "Uploaded document",
+            "source": "Member-provided source",
+        },
+    }
+    return table.get(lang) or table["en"]
+
+
+def _provided_title(source: Dict[str, Any], lang: str) -> str:
+    copy = _provided_copy(lang)
+    if source.get("pasted"):
+        return copy["pasted"]
+    if source.get("uploaded"):
+        return str(source.get("title") or copy["uploaded"])
+    return str(source.get("title") or source.get("url") or copy["source"])
+
+
+def _provided_excerpt(
+    source: Dict[str, Any], question: str, limit: int = 1300
+) -> str:
+    """The part of a member-provided source that answers this question."""
+    text = str(source.get("text") or "").strip()
+    if text:
+        try:
+            from app.agent import research as research_engine
+
+            excerpt = research_engine._relevant_text(
+                question, text, limit=limit, max_lines=8
+            )
+            if excerpt:
+                return excerpt
+        except Exception:
+            pass
+        return _trim_extract(text, limit)
+    return _trim_extract(str(source.get("extract") or ""), limit)
+
+
+def _provided_citations(
+    sources: Sequence[Dict[str, Any]], lang: str
+) -> List[Dict[str, str]]:
+    copy = _provided_copy(lang)
+    citations: List[Dict[str, str]] = []
+    for index, source in enumerate(sources[:6], start=1):
+        title = _provided_title(source, lang)
+        if not title:
+            continue
+        citations.append(
+            {
+                "id": f"provided-{index}",
+                "title": title,
+                "source": copy["source"],
+                "url": str(source.get("url") or "").strip(),
+            }
+        )
+    return citations
+
+
+def _general_answer(
+    question: str, lang: str, wiki: Any, provided: bool = False
+) -> Dict[str, Any]:
     entries = list(wiki) if isinstance(wiki, (list, tuple)) else [wiki]
     parts: List[str] = []
     citations: List[Dict[str, str]] = []
+    copy = _provided_copy(lang) if provided else {}
     for item in entries[:3]:
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or "").strip()
-        extract = _trim_extract(str(item.get("extract") or ""), 1000)
+        title = (
+            _provided_title(item, lang)
+            if provided
+            else str(item.get("title") or "").strip()
+        )
+        extract = (
+            _provided_excerpt(item, question, 1300)
+            if provided
+            else _trim_extract(str(item.get("extract") or ""), 1000)
+        )
         url = str(item.get("url") or "").strip()
-        source = str(item.get("source") or "Web").strip()
+        source = copy.get("source", "Web") if provided else str(item.get("source") or "Web").strip()
         if not title:
             continue
-        parts.append(f"**{title}**")
         if extract:
+            parts.append(f"**{title}**")
             parts.append(extract)
         citations.append(
             {
-                "id": f"web-{len(citations)}",
+                "id": f"provided-{len(citations)}" if provided else f"web-{len(citations)}",
                 "title": title,
                 "source": source,
                 "url": url,
             }
         )
+    if provided and not any(
+        str(item.get("extract") or item.get("text") or "").strip()
+        for item in entries
+        if isinstance(item, dict)
+    ):
+        unread = [
+            str(item.get("url") or item.get("title") or "").strip()
+            for item in entries
+            if isinstance(item, dict)
+        ]
+        parts.append(copy.get("unread", "These links could not be read:"))
+        parts.extend(f"- {url}" for url in unread[:6] if url)
     if citations:
         source_lines = []
         for citation in citations:
@@ -1471,20 +1603,20 @@ def _general_answer(question: str, lang: str, wiki: Any) -> Dict[str, Any]:
                 line += f" — {citation['url']}"
             source_lines.append(line)
         parts.append(f"**{_d(lang, 'sources')}**\n" + "\n".join(source_lines))
-    parts.append(_t(lang, "web_note"))
+    parts.append(copy.get("note", "") if provided else _t(lang, "web_note"))
     parts.append(_t(lang, "general_disclaimer"))
     return {
         "language": lang,
         "answer": "\n\n".join(parts),
         "understanding": "",
-        "confidence": 0.62,
+        "confidence": 0.72 if provided else 0.62,
         "confidence_level": "medium",
         "topics": [],
         "citations": citations,
         "follow_ups": list(TEXT.get(lang, TEXT["fr"])["followups"]),
         "actions": [],
-        "disclaimer": _t(lang, "web_note"),
-        "engine": "web",
+        "disclaimer": copy.get("note", "") if provided else _t(lang, "web_note"),
+        "engine": "provided" if provided else "web",
     }
 
 
@@ -1647,10 +1779,14 @@ def _deep_legal_answer(
 
 
 def _deep_general_answer(
-    question: str, lang: str, sources: Sequence[Dict[str, str]]
+    question: str,
+    lang: str,
+    sources: Sequence[Dict[str, str]],
+    provided: bool = False,
 ) -> Dict[str, Any]:
     parts: List[str] = []
     citations: List[Dict[str, Any]] = []
+    copy = _provided_copy(lang) if provided else {}
     if not sources:
         parts.append(f"**{_d(lang, 'dossier')}**")
         parts.append(_d(lang, "no_result"))
@@ -1670,23 +1806,46 @@ def _deep_general_answer(
             "mode": "complex",
         }
 
-    subject = sources[0].get("title") or question.strip()[:90]
+    subject = (
+        _provided_title(sources[0], lang)
+        if provided
+        else sources[0].get("title") or question.strip()[:90]
+    )
     parts.append(f"**{_d(lang, 'dossier')} — {subject}**")
     parts.append(f"**{_d(lang, 'general')}**")
     for source in sources[:4]:
-        title = source.get("title") or ""
-        extract = _trim_extract(source.get("extract") or "", 1100)
-        if not title or not extract:
+        title = (
+            _provided_title(source, lang)
+            if provided
+            else source.get("title") or ""
+        )
+        extract = (
+            _provided_excerpt(source, question, 1600)
+            if provided
+            else _trim_extract(source.get("extract") or "", 1100)
+        )
+        if not title:
             continue
-        parts.append(f"**{title}**\n{extract}")
+        if extract:
+            parts.append(f"**{title}**\n{extract}")
         citations.append(
             {
-                "id": f"web-{len(citations)}",
+                "id": f"provided-{len(citations)}" if provided else f"web-{len(citations)}",
                 "title": title,
-                "source": source.get("source") or "Web",
+                "source": copy.get("source", "Web") if provided else source.get("source") or "Web",
                 "url": source.get("url") or "",
             }
         )
+    if provided and not any(
+        str(source.get("extract") or source.get("text") or "").strip()
+        for source in sources
+    ):
+        unread = [
+            str(source.get("url") or source.get("title") or "").strip()
+            for source in sources
+        ]
+        parts.append(copy.get("unread", "These links could not be read:"))
+        parts.extend(f"- {url}" for url in unread[:6] if url)
 
     if citations:
         source_lines = []
@@ -1696,21 +1855,21 @@ def _deep_general_answer(
                 line += f" ({item['url']})"
             source_lines.append(line)
         parts.append(f"**{_d(lang, 'sources')}**\n" + "\n".join(source_lines))
-    parts.append(_t(lang, "web_note"))
+    parts.append(copy.get("note", "") if provided else _t(lang, "web_note"))
     parts.append(_t(lang, "general_disclaimer"))
 
     return {
         "language": lang,
         "answer": "\n\n".join(parts),
         "understanding": "",
-        "confidence": 0.68,
+        "confidence": 0.78 if provided else 0.68,
         "confidence_level": "medium",
         "topics": [],
         "citations": citations,
         "follow_ups": list(TEXT.get(lang, TEXT["fr"])["followups"]),
         "actions": [],
-        "disclaimer": _t(lang, "web_note"),
-        "engine": "deep",
+        "disclaimer": copy.get("note", "") if provided else _t(lang, "web_note"),
+        "engine": "provided" if provided else "deep",
         "mode": "complex",
     }
 
@@ -1737,8 +1896,33 @@ def _llm_context(
     web_sources: Optional[Sequence[Dict[str, str]]] = None,
     lang: str = "fr",
     deep: bool = False,
+    provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     blocks = []
+    # Material the member pasted or attached is the highest-priority context.
+    # Without this block the model would answer from a general web search and
+    # ignore the sources it was explicitly given.
+    if provided_sources:
+        blocks.append("MEMBER-PROVIDED SOURCES (use these first):")
+        budget = 16_000 if deep else 12_000
+        for index, source in enumerate(provided_sources[:6], start=1):
+            if budget <= 0:
+                break
+            title = _provided_title(source, lang)
+            body = str(source.get("text") or source.get("extract") or "").strip()
+            lines = [f"### Member source {index}: {title}"]
+            if source.get("url"):
+                lines.append(f"URL: {source['url']}")
+            if not body:
+                lines.append(
+                    "Status: the link could not be read on this device. Do not pretend "
+                    "to have read it."
+                )
+            else:
+                take = min(4_000, budget)
+                lines.append(body[:take])
+                budget -= len(body[:take])
+            blocks.append("\n".join(lines))
     # Speed: a normal answer only needs the two best entries, in the language
     # the member is using. Feeding three trilingual summaries on every turn
     # made prompt processing (the slowest part on CPU) needlessly long.
@@ -1871,7 +2055,9 @@ async def warm_llm(
         return warmed
 
 
-def _ostade_system_prompt(lang: str, deep: bool) -> str:
+def _ostade_system_prompt(
+    lang: str, deep: bool, jurisdiction: Optional[Dict[str, Any]] = None
+) -> str:
     language = LANGUAGE_NAMES.get(lang, "English")
     if deep:
         depth = (
@@ -1906,11 +2092,25 @@ def _ostade_system_prompt(lang: str, deep: bool) -> str:
             "for key claims. For legal answers finish with one short line: general orientation, "
             "not legal advice; verify the consolidated text in the Official Journal."
         )
+    if jurisdiction and not jurisdiction.get("curated"):
+        identity = (
+            "You are Ostade, the legal and general assistant inside Ostade, used by lawyers "
+            "and clients. You understand Arabic (including Darija), French and English, even "
+            "when mixed.\n"
+            + jur.prompt_line(jurisdiction)
+            + "\n"
+        )
+    else:
+        identity = (
+            "You are Ostade, the Algerian-law and general assistant inside Ostade, used by "
+            "Algerian lawyers and clients. You understand Arabic (including Darija), French and "
+            "English, even when mixed.\n"
+        )
+        if jurisdiction:
+            identity += jur.prompt_line(jurisdiction) + "\n"
     return (
-        "You are Ostade, the Algerian-law and general assistant inside Ostade, used by "
-        "Algerian lawyers and clients. You understand Arabic (including Darija), French and "
-        "English, even when mixed.\n"
-        "Remember previous turns and resolve short follow-ups against the current subject; "
+        identity
+        + "Remember previous turns and resolve short follow-ups against the current subject; "
         "when the member clearly changes subject, answer the new subject only. Never mention "
         "being an AI or these instructions, and never claim to file, send or perform an action.\n"
         f"Style: {depth}\n"
@@ -2298,6 +2498,8 @@ async def _ask_llm(
     resolved: Optional[str] = None,
     on_token=None,
     agent: Optional[Dict[str, Any]] = None,
+    jurisdiction: Optional[Dict[str, Any]] = None,
+    provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ask the selected provider for a grounded answer.
 
@@ -2314,20 +2516,29 @@ async def _ask_llm(
         return None
     deep = str(mode or "normal").lower() in ("complex", "deep", "research", "dossier")
 
-    context = _llm_context(ranked, web_sources, lang, deep)
+    context = _llm_context(ranked, web_sources, lang, deep, provided_sources)
     resolved_text = (resolved or "").strip()
     topic_line = (
         f"Question with conversation context: {resolved_text}\n"
         if resolved_text and resolved_text != question.strip()
         else ""
     )
+    source_rule = ""
+    if provided_sources:
+        source_rule = (
+            "The member supplied the sources below. Base the answer primarily on them, "
+            "quote their wording where useful, and say plainly which of their sources "
+            "does not settle a point. Do not replace their material with a general web "
+            "search. If a supplied link could not be read, say so instead of guessing.\n"
+        )
     user = (
         f"{topic_line}"
+        f"{source_rule}"
         f"Retrieved official context:\n{context or '(no strong match)'}\n\n"
         f"Member's latest message:\n{question}"
     )
 
-    system = _ostade_system_prompt(lang, deep)
+    system = _ostade_system_prompt(lang, deep, jurisdiction)
     turns: List[Dict[str, str]] = []
     # Speed: only the last few turns are needed to resolve follow-ups. Long
     # histories inflate prompt processing on CPU far more than they help.
@@ -2368,6 +2579,9 @@ async def _answer_question(
     on_token=None,
     agent: Optional[Dict[str, Any]] = None,
     fast: bool = False,
+    country: Optional[str] = None,
+    user_key: Optional[str] = None,
+    provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     asked = (question or "").strip()
     lang = normalise_language(language, asked)
@@ -2375,28 +2589,88 @@ async def _answer_question(
     merged = _merge_history(asked, history)
     followup = merged.strip() != asked
     deep = str(mode or "normal").lower() in ("complex", "deep", "research", "dossier")
+    # Country named in the question wins over the country on the profile, which
+    # wins over the default. Only Algeria has a curated base.
+    jurisdiction = jur.resolve(country, merged, asked)
+    curated = bool(jurisdiction["curated"])
+
+    # A URL, a pasted law text or an earlier attachment is primary context.
+    # Read it before any web search, and keep it for follow-ups because the
+    # client transcript is truncated and may no longer carry the links.
+    if provided_sources is None:
+        direct = await member_sources.from_message(asked, lang, fast)
+        if direct:
+            provided_sources = direct
+            if user_key:
+                member_sources.remember(user_key, direct)
+        elif user_key and (
+            member_sources.wants_saved_sources(asked) or followup
+        ):
+            provided_sources = member_sources.load_memory(user_key)
+        else:
+            provided_sources = []
+    provided_sources = list(provided_sources or [])
+
     result = local_answer(merged, lang)
     result["question"] = asked
     result["language"] = lang
     result["followup"] = followup
+    result["jurisdiction"] = jurisdiction
+    if provided_sources:
+        # The member asked about the material they supplied. Curated matches on
+        # a few words of a pasted page would hijack that answer.
+        result["topics"] = []
+        result["actions"] = []
+        result["provided_sources"] = len(provided_sources)
+    elif not curated:
+        # The curated entries are Algerian law. Keeping them for a question
+        # about another country would silently answer the wrong jurisdiction.
+        result["topics"] = []
+
+    def _decorate(base: Dict[str, Any], with_notice: bool = True) -> Dict[str, Any]:
+        """Attach the jurisdiction and label answers that have no curated base."""
+        base["jurisdiction"] = jurisdiction
+        notice = (
+            jur.answer_notice(
+                jurisdiction, lang, provided=bool(provided_sources)
+            )
+            if with_notice
+            else ""
+        )
+        if notice:
+            body = str(base.get("answer") or "").strip()
+            base["answer"] = f"{notice}\n\n{body}".strip()
+        return base
 
     if not result["topics"] and not result["actions"]:
-        if not followup:
+        if not followup and not provided_sources:
             greeting = _small_talk(asked, lang)
             if greeting:
                 greeting["question"] = asked
                 greeting["mode"] = "complex" if deep else "normal"
-                return greeting
+                # A greeting is not a legal answer: no jurisdiction header.
+                return _decorate(greeting, with_notice=False)
         search = merged if followup else asked
+        # A query made only of URLs has nothing to search for.
+        search = member_sources.question_text(search) or search
         # Use the internet for every question the curated law base cannot
         # ground. Results are cached on disk, so repeated and follow-up
         # questions are answered without another lookup.
-        sources = await _lookup_for_turn(search, lang, fast)
+        if provided_sources:
+            sources = provided_sources
+        else:
+            sources = await _lookup_for_turn(
+                search, lang, fast, country=jurisdiction["code"]
+            )
         if sources:
             if deep:
-                base = _deep_general_answer(asked, lang, sources)
+                base = _deep_general_answer(
+                    asked, lang, sources, provided=bool(provided_sources)
+                )
             else:
-                base = _general_answer(asked, lang, sources)
+                base = _general_answer(
+                    asked, lang, sources, provided=bool(provided_sources)
+                )
         elif deep:
             base = _deep_general_answer(asked, lang, [])
         else:
@@ -2404,6 +2678,8 @@ async def _answer_question(
         base["question"] = asked
         base["followup"] = followup
         base["language"] = lang
+        if provided_sources:
+            base["provided_sources"] = len(provided_sources)
         if deep:
             base["mode"] = "complex"
 
@@ -2415,32 +2691,46 @@ async def _answer_question(
                 [],
                 turns,
                 "complex" if deep else "normal",
-                sources,
+                None if provided_sources else sources,
                 merged if followup else None,
                 on_token,
                 agent=agent,
+                jurisdiction=jurisdiction,
+                provided_sources=provided_sources or None,
             )
-        if sources and base.get("engine") == "web":
+        if provided_sources:
+            base["citations"] = _provided_citations(sources, lang)
+        elif sources and base.get("engine") == "web":
             base["citations"] = _web_citations(sources)
         if enhanced:
             _apply_llm(base, enhanced, deep)
-            if sources:
+            if provided_sources:
+                base["citations"] = _merge_citations(
+                    base.get("citations") or [],
+                    _provided_citations(sources, lang),
+                )
+            elif sources:
                 base["citations"] = _web_citations(sources)
-            return base
-        return base
+            return _decorate(base)
+        return _decorate(base)
 
+    entries = ENTRIES if curated else []
     ranked = [
         (entry, score_entry(entry, merged))
-        for entry in ENTRIES
+        for entry in entries
         if entry["id"] in result["topics"] or score_entry(entry, merged) >= 4
     ]
     ranked.sort(key=lambda item: item[1], reverse=True)
 
     if deep:
         web_sources: List[Dict[str, str]] = []
-        if ranked:
+        if ranked or not curated:
             web_sources = await _web_lookup_many(
-                merged if followup else asked, lang, limit=3, timeout=5.0
+                merged if followup else asked,
+                lang,
+                limit=3,
+                timeout=5.0,
+                country=jurisdiction["code"],
             )
         dossier = _deep_legal_answer(
             merged, lang, ranked, web_sources, result.get("actions") or []
@@ -2460,12 +2750,13 @@ async def _answer_question(
                 merged if followup else None,
                 on_token,
                 agent=agent,
+                jurisdiction=jurisdiction,
             )
         if enhanced:
             _apply_llm(dossier, enhanced, deep=True)
         if turns:
             dossier["history_length"] = len(turns)
-        return dossier
+        return _decorate(dossier)
 
     enhanced = None
     web_sources: List[Dict[str, str]] = []
@@ -2474,7 +2765,7 @@ async def _answer_question(
         # fees and procedures change, and the member asked for internet use.
         # Results are cached on disk, so repeats add no network latency.
         web_sources = await _lookup_for_turn(
-            merged if followup else asked, lang, fast
+            merged if followup else asked, lang, fast, country=jurisdiction["code"]
         )
         if _llm_ready(agent):
             enhanced = await _ask_llm(
@@ -2487,6 +2778,7 @@ async def _answer_question(
                 merged if followup else None,
                 on_token,
                 agent=agent,
+                jurisdiction=jurisdiction,
             )
     if enhanced:
         _apply_llm(result, enhanced)
@@ -2497,7 +2789,7 @@ async def _answer_question(
     if turns:
         result["history_length"] = len(turns)
     result["mode"] = "complex" if deep else "normal"
-    return result
+    return _decorate(result)
 
 
 async def answer_question(
@@ -2508,6 +2800,9 @@ async def answer_question(
     on_token=None,
     agent: Optional[Dict[str, Any]] = None,
     fast: bool = False,
+    country: Optional[str] = None,
+    user_key: Optional[str] = None,
+    provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Answer a question and attach the cleaned text used for the voice.
 
@@ -2523,6 +2818,9 @@ async def answer_question(
         on_token=on_token,
         agent=agent,
         fast=fast,
+        country=country,
+        user_key=user_key,
+        provided_sources=provided_sources,
     )
     lang = str(result.get("language") or normalise_language(language, question))
     try:

@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.core.plans import TRIAL_DAYS, effective_plan, trial_active, trial_days_left
 from app.models.user import User
+from app.agent import jurisdiction as jur
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -58,6 +59,12 @@ def user_public(user: User) -> dict:
         "role": user.role or "lawyer",
         "bar_number": user.bar_number,
         "jurisdiction": user.jurisdiction,
+        "country": getattr(user, "country", None)
+        or jur.code_for(user.jurisdiction)
+        or jur.DEFAULT_CODE,
+        "country_name": jur.country_name(
+            getattr(user, "country", None) or jur.code_for(user.jurisdiction) or jur.DEFAULT_CODE
+        ),
         "location": user.location,
         "practice_areas": split_areas(user.practice_areas),
         "organization": user.organization,
@@ -148,6 +155,7 @@ class RegisterPayload(BaseModel):
     headline: Optional[str] = None
     bar_number: Optional[str] = None
     jurisdiction: Optional[str] = None
+    country: Optional[str] = None  # ISO code or country name; falls back to jurisdiction
     location: Optional[str] = None
     practice_areas: Optional[list] = None
     organization: Optional[str] = None
@@ -215,6 +223,11 @@ async def register(payload: RegisterPayload, db: AsyncSession = Depends(get_db))
         headline=default_headline,
         bar_number=None if is_guest else (payload.bar_number or "").strip(),
         jurisdiction=None if is_guest else (payload.jurisdiction or "").strip(),
+        # The assistant answers under this country's law unless the question
+        # names another one. Guests pick a country later; until then Algeria.
+        country=jur.code_for(payload.country)
+        or jur.code_for(payload.jurisdiction)
+        or jur.DEFAULT_CODE,
         location=(payload.location or "").strip() or None,
         organization=organization or None,
         practice_areas=", ".join(payload.practice_areas or []) or None,

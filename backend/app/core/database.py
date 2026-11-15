@@ -22,6 +22,7 @@ Base = declarative_base()
 
 USER_COLUMNS = {
     "role": "VARCHAR(20) DEFAULT 'lawyer'",
+    "country": "VARCHAR(2)",
     "organization": "VARCHAR(200)",
     "firm_name": "VARCHAR(200)",
     "languages": "VARCHAR(200)",

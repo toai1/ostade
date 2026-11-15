@@ -120,6 +120,14 @@ The full architecture, endpoints, configuration and pre-pilot checklist are in
 - ✅ Client-side processing option
 - ✅ API for developers
 
+### Country-aware assistant
+- ✅ Answers under the law of the country saved on your profile (chosen at registration)
+- ✅ A country named in the question always wins ("divorce in France" is answered under French law)
+- ✅ Algeria has the curated legal base; every other country is answered from live web sources, clearly labelled, and never from invented statutes
+- ✅ Guest accounts default to Algeria until they choose a country
+- ✅ Links and long text pasted into the chat (or into deep research) are fetched and read first, not replaced by a generic web search
+- ✅ The latest pasted sources and uploaded documents are remembered per member, so a follow-up ("summarise these sources") still works after the transcript is trimmed
+
 ### Payment Methods
 - **International**: Visa, Mastercard, PayPal
 - **Algeria**: Edhabia, CCP, CIB (via Chargily Pay)

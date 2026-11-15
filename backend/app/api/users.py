@@ -5,6 +5,7 @@ from typing import Optional
 
 from app.core.database import get_db
 from app.api.auth import get_current_user, user_private
+from app.agent import jurisdiction as jur
 from app.models.user import User
 
 router = APIRouter()
@@ -41,6 +42,10 @@ async def update_profile(
         current_user.bar_number = payload.bar_number.strip()[:100]
     if payload.jurisdiction is not None:
         current_user.jurisdiction = payload.jurisdiction.strip()[:100]
+        # Keep the assistant's default law in step with the profile.
+        current_user.country = (
+            jur.code_for(payload.jurisdiction) or current_user.country or jur.DEFAULT_CODE
+        )
     if payload.location is not None:
         current_user.location = payload.location.strip()[:150]
     if payload.practice_areas is not None:

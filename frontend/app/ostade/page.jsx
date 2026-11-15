@@ -59,7 +59,7 @@ const COPY = {
     voiceMode: 'Voice mode',
     grounded: 'Grounded in Algerian legislation',
     sources: 'Official Journal',
-    askPlaceholder: 'Ask anything — a procedure, a contract, a deadline…',
+    askPlaceholder: 'Ask anything — or paste source links or text here.',
     send: 'Send',
     upload: 'Analyze a document',
     uploadHint: 'PDF, DOCX, TXT or a photo',
@@ -207,9 +207,10 @@ const COPY = {
     research: {
       title: 'Deep research',
       subtitle:
-        'Ostade searches the official Algerian legal sites, downloads what it finds, reads it and writes a sourced dossier.',
+        'Ostade searches the official Algerian legal sites and also reads the links or text you paste, then writes a sourced dossier.',
       question: 'Your research question',
-      placeholder: 'e.g. Conditions and deadlines for appealing a labour-court decision',
+      placeholder:
+        'e.g. Conditions and deadlines for appealing a labour-court decision (you can also paste source links)',
       run: 'Research',
       running: 'Researching…',
       stop: 'Stop',
@@ -258,7 +259,7 @@ const COPY = {
     voiceMode: 'Mode vocal',
     grounded: 'Fondé sur la législation algérienne',
     sources: 'Journal officiel',
-    askPlaceholder: 'Posez votre question — une procédure, un contrat, un délai…',
+    askPlaceholder: 'Posez votre question — ou collez ici des liens ou le texte de vos sources.',
     send: 'Envoyer',
     upload: 'Analyser un document',
     uploadHint: 'PDF, DOCX, TXT ou photo',
@@ -406,9 +407,10 @@ const COPY = {
     research: {
       title: 'Recherche approfondie',
       subtitle:
-        'Ostade interroge les sites juridiques algériens officiels, télécharge les résultats, les lit et rédige un dossier sourcé.',
+        'Ostade interroge les sites juridiques algériens officiels et lit aussi les liens ou le texte que vous collez, puis rédige un dossier sourcé.',
       question: 'Votre question de recherche',
-      placeholder: 'ex. Conditions et délais d’appel d’un jugement prud’homal',
+      placeholder:
+        'ex. Conditions et délais d’appel d’un jugement prud’homal (vous pouvez aussi coller des liens)',
       run: 'Rechercher',
       running: 'Recherche en cours…',
       stop: 'Arrêter',
@@ -458,7 +460,7 @@ const COPY = {
     voiceMode: 'الوضع الصوتي',
     grounded: 'مبني على التشريع الجزائري',
     sources: 'الجريدة الرسمية',
-    askPlaceholder: 'اسأل عن أي شيء — إجراء أو عقد أو أجل…',
+    askPlaceholder: 'اسأل عن أي شيء — أو ألصق هنا روابط المصادر أو نصوصها.',
     send: 'إرسال',
     upload: 'تحليل وثيقة',
     uploadHint: 'PDF أو DOCX أو TXT أو صورة',
@@ -606,9 +608,9 @@ const COPY = {
     research: {
       title: 'بحث معمّق',
       subtitle:
-        'يبحث أستاذ في المواقع القانونية الجزائرية الرسمية، وينزّل ما يجده، ويقرأه، ثم يكتب ملفًا موثّقًا بالمصادر.',
+        'يبحث أستاذ في المواقع القانونية الجزائرية الرسمية ويقرأ أيضًا الروابط أو النصوص التي تلصقها، ثم يكتب ملفًا موثّقًا بالمصادر.',
       question: 'سؤال البحث',
-      placeholder: 'مثال: شروط وآجال الطعن في قرار محكمة العمل',
+      placeholder: 'مثال: شروط وآجال الطعن في قرار محكمة العمل (يمكنك أيضًا لصق روابط المصادر)',
       run: 'ابحث',
       running: 'جارٍ البحث…',
       stop: 'إيقاف',
@@ -666,7 +668,7 @@ function historyFromMessages(messages) {
   const turns = []
   for (const message of messages || []) {
     if (message.role === 'user' && message.text && !message.file) {
-      turns.push({ role: 'user', content: String(message.text).slice(0, 2000) })
+      turns.push({ role: 'user', content: String(message.text).slice(0, 6000) })
     } else if (message.role === 'assistant' && message.result?.answer) {
       turns.push({ role: 'assistant', content: String(message.result.answer).slice(0, 2400) })
     }
@@ -3015,7 +3017,7 @@ function ResearchModal({ open, onClose, c, lang, guest }) {
                   placeholder={r.placeholder}
                   rows={3}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 resize-y"
-                  maxLength={4000}
+                  maxLength={30000}
                 />
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {running ? (
@@ -4140,6 +4142,7 @@ export default function OstadePage() {
                   rows={1}
                   dir={isArabic(lang) ? 'rtl' : 'ltr'}
                   placeholder={locked ? c.lockedTitle : c.askPlaceholder}
+                  maxLength={30000}
                   className="flex-1 resize-none rounded-xl border border-primary-200 bg-surface-50 px-3 py-3 text-sm text-primary-900 placeholder:text-primary-300 focus:outline-none focus:ring-2 focus:ring-primary-300 disabled:opacity-60 max-h-28"
                 />
                 <button

@@ -15,6 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.engine import answer_question, analyze_document, extract_document
+from app.agent import jurisdiction as jur
+from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
 from app.agent.providers import PROVIDERS, catalog, resolve_provider
 from app.agent import research as research_engine
@@ -37,7 +39,11 @@ from app.models.user import User
 router = APIRouter()
 
 MAX_ANALYSIS_BYTES = 60 * 1024 * 1024  # never load huge media into memory
-MAX_MESSAGE_CHARS = 4000
+# Members paste lists of links or the text of a law into the chat. 4,000
+# characters was small enough that a normal source list failed validation, so
+# the assistant never saw the material. The engine trims what it sends to the
+# model; this limit only bounds the request body.
+MAX_MESSAGE_CHARS = 30_000
 
 SAMPLE_QUESTIONS = {
     "ar": [
@@ -69,11 +75,16 @@ class ChatPayload(BaseModel):
     # Voice turns set this so the first words arrive immediately: the pipeline
     # reuses saved web results and never waits on a network lookup.
     fast: Optional[bool] = False
+    # Optional per-request jurisdiction (ISO code or country name). The profile
+    # value is used when this is empty, and a country named in the message
+    # always wins over both.
+    country: Optional[str] = None
 
 
 class ResearchPayload(BaseModel):
     question: str = Field(..., min_length=3, max_length=MAX_MESSAGE_CHARS)
     language: Optional[str] = None
+    country: Optional[str] = None
 
 
 class AnalyzePayload(BaseModel):
@@ -175,6 +186,43 @@ def _unlocked(user: User) -> bool:
     return is_admin(user) or effective_plan(user) in ("pro", "enterprise")
 
 
+def _profile_country(user: User) -> Optional[str]:
+    """The country saved on the member's profile (chosen at registration).
+
+    ``country`` is the canonical ISO code set at sign-up; ``jurisdiction`` is
+    the label used by older rows, so it acts as a fallback.
+    """
+    return (
+        str(getattr(user, "country", "") or "").strip()
+        or str(getattr(user, "jurisdiction", "") or "").strip()
+        or None
+    )
+
+
+def _country_for(payload: Any, user: User) -> Optional[str]:
+    """Per-request country override, else the profile country."""
+    explicit = str(getattr(payload, "country", "") or "").strip()
+    return explicit or _profile_country(user)
+
+
+def _samples_for(jurisdiction: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Jurisdiction-aware example questions for the assistant screen."""
+    if jurisdiction.get("curated"):
+        return SAMPLE_QUESTIONS
+    names = {
+        code: jur.country_name(jurisdiction.get("code"), code) for code in ("ar", "fr", "en")
+    }
+
+    def swap(text: str) -> str:
+        return (
+            text.replace("Algeria", names["en"] or "Algeria")
+            .replace("Algérie", names["fr"] or "Algérie")
+            .replace("الجزائر", names["ar"] or "الجزائر")
+        )
+
+    return {lang: [swap(item) for item in items] for lang, items in SAMPLE_QUESTIONS.items()}
+
+
 def _sse_event(event_type: str, **fields: Any) -> str:
     """Encode one Server-Sent Event used by the streaming endpoints."""
     return "data: " + json.dumps({"type": event_type, **fields}, ensure_ascii=False) + "\n\n"
@@ -195,10 +243,12 @@ async def agent_info(
 ):
     row = await _load_agent_row(db, current_user)
     config = resolve_provider(_agent_override(row))
+    jurisdiction = jur.resolve(_profile_country(current_user))
     return {
         "name": "Ostade",
         "voice_name": "Ostade",
-        "focus": "Algerian law",
+        "focus": f"{jurisdiction['name']} law" if jurisdiction.get("name") else "Algerian law",
+        "jurisdiction": jurisdiction,
         "languages": ["ar", "fr", "en"],
         "disclaimer": DISCLAIMER,
         "joradp": JORADP,
@@ -209,7 +259,7 @@ async def agent_info(
             "official": sum(1 for item in source_catalog.SOURCES if item.get("official")),
             "catalog": source_catalog.catalog("fr"),
         },
-        "sample_questions": SAMPLE_QUESTIONS,
+        "sample_questions": _samples_for(jurisdiction),
         "capabilities": [
             "legal_qa",
             "document_analysis",
@@ -443,6 +493,8 @@ async def agent_chat(
         payload.mode or "normal",
         agent=_agent_override(row),
         fast=bool(payload.fast),
+        country=_country_for(payload, current_user),
+        user_key=str(current_user.id),
     )
     result["member"] = current_user.username
     return result
@@ -466,6 +518,7 @@ async def agent_chat_stream(
     member = current_user.username
     row = await _load_agent_row(db, current_user)
     override = _agent_override(row)
+    country = _country_for(payload, current_user)
     queue: asyncio.Queue = asyncio.Queue()
 
     async def emit_token(text: str) -> None:
@@ -481,6 +534,8 @@ async def agent_chat_stream(
                 on_token=emit_token,
                 agent=override,
                 fast=bool(payload.fast),
+                country=country,
+                user_key=str(current_user.id),
             )
             result["member"] = member
             await queue.put(("final", result))
@@ -540,11 +595,12 @@ async def agent_research_stream(
     _require_access(current_user)
     row = await _load_agent_row(db, current_user)
     override = _agent_override(row)
+    country = _country_for(payload, current_user)
 
     async def events():
         try:
             async for event in research_engine.stream_research(
-                question, payload.language, override
+                question, payload.language, override, country=country
             ):
                 kind = str(event.pop("type", "status"))
                 yield _sse_event(kind, **event)
@@ -639,6 +695,11 @@ async def agent_analyze(
             detail="Could not read this file. Try a PDF, DOCX, TXT or a clear image.",
         )
     result = analyze_document(text, file.filename or "", language or None, kind)
+    # Keep the extracted text so a follow-up in the chat can ask about the
+    # document instead of being told it was never seen.
+    member_sources.remember_document(
+        str(current_user.id), file.filename or "Uploaded document", text, kind
+    )
     result["member"] = current_user.username
     return result
 
@@ -653,6 +714,12 @@ async def agent_analyze_text(
         payload.text,
         payload.filename or "pasted-text.txt",
         payload.language or None,
+        "text",
+    )
+    member_sources.remember_document(
+        str(current_user.id),
+        payload.filename or "Pasted text",
+        payload.text,
         "text",
     )
     result["member"] = current_user.username

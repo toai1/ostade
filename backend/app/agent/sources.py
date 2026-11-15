@@ -19,6 +19,8 @@ import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
+from app.agent import jurisdiction
+
 # ---------------------------------------------------------------------------
 # Catalogue
 # ---------------------------------------------------------------------------
@@ -651,15 +653,23 @@ def search_queries(
     question: str,
     lang: Optional[str] = None,
     limit: int = 6,
+    country: Optional[str] = None,
 ) -> List[Tuple[str, Optional[str]]]:
-    """Return ``(query, source_id)`` pairs for the deep-research search step."""
+    """Return ``(query, source_id)`` pairs for the deep-research search step.
+
+    ``country`` is the member's jurisdiction (ISO code or label). The curated
+    ``site:`` picks below are Algerian, so they are only used when the resolved
+    jurisdiction is Algeria; any other country is searched generically in its
+    own name.
+    """
     base = re.sub(r"\s+", " ", str(question or "")).strip(" ?!.,;:")
     base = base[:180]
     if not base:
         return []
-    picks = pick_sources(base, lang, limit=max(2, limit))
+    info = jurisdiction.resolve(country, base)
+    picks = pick_sources(base, lang, limit=max(2, limit)) if info["curated"] else []
     queries: List[Tuple[str, Optional[str]]] = [(base, None)]
-    suffix = {"ar": "الجزائر", "fr": "Algérie", "en": "Algeria"}[_lang(lang)]
+    suffix = jurisdiction.country_name(info["code"], _lang(lang)) or "Algeria"
     queries.append((f"{base} {suffix} loi texte", None))
     for entry in picks:
         domain = str(entry["domain"])

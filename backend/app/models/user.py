@@ -18,6 +18,9 @@ class User(Base):
     bio = Column(String(2000))
     bar_number = Column(String(100))
     jurisdiction = Column(String(100))
+    # ISO 3166-1 alpha-2 code, resolved from the jurisdiction chosen at sign-up.
+    # It decides which law the assistant answers under by default.
+    country = Column(String(2))
     location = Column(String(150))
     practice_areas = Column(String(300))
     organization = Column(String(200))    # guest: person or company

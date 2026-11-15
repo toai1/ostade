@@ -39,6 +39,8 @@ from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
+from app.agent import jurisdiction as jur
+from app.agent import member_sources
 from app.agent import sources as source_catalog
 from app.agent.speech import plain_speech
 from app.core.config import settings
@@ -270,9 +272,11 @@ async def _search_one(client: httpx.AsyncClient, query: str) -> List[Dict[str, s
     ]
 
 
-async def _search_all(question: str, lang: str) -> List[Dict[str, Any]]:
+async def _search_all(
+    question: str, lang: str, country: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """Run the curated site searches in parallel and return unique results."""
-    queries = source_catalog.search_queries(question, lang, limit=6)
+    queries = source_catalog.search_queries(question, lang, limit=6, country=country)
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "fr,en;q=0.7,ar;q=0.6"}
     results: List[Dict[str, Any]] = []
     async with httpx.AsyncClient(headers=headers, follow_redirects=True) as client:
@@ -868,6 +872,12 @@ _COPY = {
 
 
 def _source_label(source: Dict[str, Any], lang: str) -> str:
+    if source.get("member"):
+        return {
+            "ar": "مصدر قدّمه المستخدم",
+            "fr": "Source fournie",
+            "en": "Member-provided source",
+        }.get(lang, "Member-provided source")
     entry = source_catalog.source_for_domain(source.get("domain") or "")
     if entry:
         return source_catalog.name_for(entry, lang)
@@ -940,14 +950,37 @@ def _extractive_answer(
     return "\n".join(lines).strip()
 
 
-def _research_prompt(question: str, lang: str, dossiers: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
+def _research_prompt(
+    question: str,
+    lang: str,
+    dossiers: Sequence[Dict[str, Any]],
+    jurisdiction: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str]:
     language_name = {"ar": "Arabic", "fr": "French", "en": "English"}[lang]
+    scope = ""
+    if jurisdiction:
+        name = jurisdiction.get("name") or "Algeria"
+        if jurisdiction.get("curated"):
+            scope = (
+                f"The law in scope is {name}. Answer under {name} law unless the question "
+                "names another country, in which case answer for that country and say so.\n"
+            )
+        else:
+            scope = (
+                f"The law in scope is {name}. Ostade's curated base covers Algeria only, so "
+                f"use only the downloaded sources about {name} and state plainly what could "
+                f"not be verified for {name}. Never cite an Algerian text, article or "
+                "journal for this question.\n"
+            )
     system = (
-        "You are Ostade, a rigorous Algerian legal researcher. You are given "
+        "You are Ostade, a rigorous legal researcher. You are given "
         "extracts downloaded from official and reference websites. Write the "
         "final research dossier in " + language_name + ".\n"
-        "Rules:\n"
+        + scope
+        + "Rules:\n"
         "- Answer the member's question directly and in depth; do not give a short summary.\n"
+        "- Some extracts are marked member-provided. They are the member's own sources: "
+        "use them first, and do not replace them with a general web search.\n"
         "- Use only the provided extracts; never invent an article, date or figure.\n"
         "- Cite evidence inline with [1], [2] matching the source numbers.\n"
         "- Structure the answer with short Markdown headings: answer, practical steps, "
@@ -961,7 +994,11 @@ def _research_prompt(question: str, lang: str, dossiers: Sequence[Dict[str, Any]
     used = 0
     for index, source in enumerate(dossiers, start=1):
         label = _source_label(source, lang)
-        kind = "official" if source.get("official") else "reference"
+        kind = (
+            "member-provided"
+            if source.get("member")
+            else ("official" if source.get("official") else "reference")
+        )
         body = _relevant_text(
             question, source.get("text") or source.get("excerpt") or "", 3800, 14
         )
@@ -990,6 +1027,7 @@ async def _synthesize(
     dossiers: Sequence[Dict[str, Any]],
     agent: Optional[Dict[str, Any]],
     on_token,
+    jurisdiction: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, str, str]:
     """Ask the configured model for the final dossier.
 
@@ -1011,7 +1049,7 @@ async def _synthesize(
     config = resolve_provider(agent)
     if not config.ready:
         return "", "", ""
-    system, user = _research_prompt(question, lang, dossiers)
+    system, user = _research_prompt(question, lang, dossiers, jurisdiction)
     turns = [{"role": "user", "content": user}]
     try:
         if config.kind == "gemini":
@@ -1059,14 +1097,17 @@ async def run_research(
     language: Optional[str] = None,
     agent: Optional[Dict[str, Any]] = None,
     emit: Optional[Emit] = None,
+    country: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run the full pipeline and return the saved dossier.
 
     ``emit`` receives small dictionaries (``type`` plus payload) suitable for
     SSE. It is optional: the function also works as a plain coroutine.
     """
-    asked = re.sub(r"\s+", " ", str(question or "")).strip()
+    raw_question = str(question or "").strip()
+    asked = re.sub(r"\s+", " ", raw_question).strip()
     lang = _lang(language)
+    jurisdiction = jur.resolve(country, asked)
 
     async def send(_type: str, **fields: Any) -> None:
         if emit is None:
@@ -1083,17 +1124,45 @@ async def run_research(
 
     await send("status", step="planning", message="planning")
 
+    # 0. Read the links or text the member pasted. Deep research must not
+    # ignore them and search only the open web.
+    provided = await member_sources.from_message(raw_question, lang)
+    provided_urls = {
+        str(item.get("url") or "").split("#", 1)[0].rstrip("/")
+        for item in provided
+        if item.get("url")
+    }
+    search_text = member_sources.question_text(asked).strip()
+    if not search_text:
+        search_text = " ".join(
+            str(item.get("title") or "") for item in provided
+        ).strip()[:300]
+
     # 1. Search.
     await send("status", step="searching", message="searching")
-    try:
-        results = await asyncio.wait_for(_search_all(asked, lang), timeout=38)
-    except Exception:
+    if search_text:
+        try:
+            results = await asyncio.wait_for(
+                _search_all(search_text, lang, country=jurisdiction["code"]),
+                timeout=38,
+            )
+        except Exception:
+            results = []
+    else:
         results = []
+    if provided_urls:
+        results = [
+            row
+            for row in results
+            if str(row.get("url") or "").split("#", 1)[0].rstrip("/")
+            not in provided_urls
+        ]
     curated = sum(1 for row in results if row.get("curated"))
     await send(
         "search",
         count=len(results),
         curated=curated,
+        provided=len(provided),
         results=[
             {
                 "title": row.get("title"),
@@ -1107,8 +1176,44 @@ async def run_research(
     )
 
     # 2. Download and extract.
-    await send("status", step="fetching", message="fetching", count=min(len(results), MAX_PAGES))
     dossiers: List[Dict[str, Any]] = []
+    for item in provided:
+        entry = dict(item)
+        url = str(entry.get("url") or "")
+        host = (urlparse(url).hostname or "").lower() if url else ""
+        entry["domain"] = entry.get("domain") or host or "member"
+        entry["source_name"] = entry.get("source") or entry["domain"]
+        entry["member"] = True
+        entry["official"] = False
+        entry["curated"] = False
+        entry["category"] = "member"
+        entry["snippet"] = ""
+        entry["source_id"] = ""
+        entry["content_type"] = ""
+        entry["size"] = int(entry.get("size") or 0)
+        entry["file"] = ""
+        entry["excerpt"] = _trim(str(entry.get("text") or ""), 2400)
+        entry["order"] = 0
+        entry["fetched_at"] = entry.get("fetched_at") or _now()
+        dossiers.append(entry)
+        await send(
+            "source",
+            index=len(dossiers),
+            title=entry.get("title") or url or entry["domain"],
+            url=url,
+            domain=entry["domain"],
+            official=False,
+            chars=int(entry.get("chars") or len(str(entry.get("text") or ""))),
+            kind=entry.get("kind") or "text",
+            member=True,
+        )
+
+    await send(
+        "status",
+        step="fetching",
+        message="fetching",
+        count=min(len(provided) + len(results), MAX_PAGES),
+    )
     budget = {"bytes": 0}
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "fr,en;q=0.7,ar;q=0.6"}
     async with httpx.AsyncClient(headers=headers, follow_redirects=True, max_redirects=4) as client:
@@ -1131,18 +1236,25 @@ async def run_research(
                     kind=entry["kind"],
                 )
 
-        for index, row in enumerate(results[:MAX_PAGES], start=1):
+        remaining = max(0, MAX_PAGES - len(dossiers))
+        for index, row in enumerate(results[:remaining], start=len(dossiers) + 1):
             tasks.append(asyncio.create_task(worker(row, index)))
         if tasks:
             await asyncio.gather(*tasks)
 
     dossiers.sort(
         key=lambda item: (
-            0 if item.get("official") else (1 if item.get("curated") else 2),
+            0
+            if item.get("member")
+            else (
+                1
+                if item.get("official")
+                else (2 if item.get("curated") else 3)
+            ),
             int(item.get("order") or 99),
         )
     )
-    # Keep official and curated pages first, then fill with the rest.
+    # Keep the member's own sources first, then official and curated pages.
     dossiers = dossiers[:MAX_PAGES]
     for index, source in enumerate(dossiers, start=1):
         source["index"] = index
@@ -1165,10 +1277,15 @@ async def run_research(
         streamed_parts.append(piece)
         await send("token", text=piece)
 
-    synthesised, provider, model = await _synthesize(asked, lang, dossiers, agent, on_token)
+    synthesised, provider, model = await _synthesize(
+        asked, lang, dossiers, agent, on_token, jurisdiction
+    )
     answer = synthesised or "".join(streamed_parts).strip() or fallback
     if not answer:
         answer = _COPY[lang]["empty"]
+    notice = jur.answer_notice(jurisdiction, lang, provided=bool(provided))
+    if notice:
+        answer = f"{notice}\n\n{answer}".strip()
 
     citations: List[Dict[str, Any]] = []
     files: List[Dict[str, Any]] = []
@@ -1198,6 +1315,7 @@ async def run_research(
 
     stats = {
         "searched": len(results),
+        "provided": len(provided),
         "downloaded": len(dossiers),
         "official": sum(1 for source in dossiers if source.get("official")),
         "chars": sum(int(source.get("chars") or 0) for source in dossiers),
@@ -1209,6 +1327,7 @@ async def run_research(
         "id": dossier_id,
         "question": asked,
         "language": lang,
+        "jurisdiction": jurisdiction,
         "created_at": _now(),
         "engine": engine,
         "provider": provider,
@@ -1231,6 +1350,7 @@ async def stream_research(
     question: str,
     language: Optional[str] = None,
     agent: Optional[Dict[str, Any]] = None,
+    country: Optional[str] = None,
 ) -> AsyncIterator[Dict[str, Any]]:
     """Yield the same events that :func:`run_research` emits."""
     queue: asyncio.Queue = asyncio.Queue()
@@ -1241,7 +1361,7 @@ async def stream_research(
 
     async def produce() -> None:
         try:
-            await run_research(question, language, agent, emit)
+            await run_research(question, language, agent, emit, country=country)
         except Exception as error:
             await queue.put({"type": "error", "detail": str(error)})
         finally:
