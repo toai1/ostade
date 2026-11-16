@@ -33,6 +33,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from app.agent import jurisdiction as jur
+from app.agent import legal_refs
 from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
 from app.agent.providers import ProviderConfig, resolve_provider
@@ -1389,11 +1390,31 @@ async def _web_lookup_many(
     query = _web_query(question, jur.country_name(country) if country else None)
     if not query:
         return []
-    cached = _cached_web_sources(query, lang)
+    # A foreign statute consolidation (the US UCC, the French code) is never an
+    # answer to an Algerian question.
+    algerian = str(country or "DZ").strip().upper() in (
+        "DZ",
+        "DZA",
+        "ALGERIA",
+        "ALGÉRIE",
+        "الجزائر",
+    )
+
+    def keep(items: Sequence[Dict[str, str]]) -> List[Dict[str, str]]:
+        return [
+            item
+            for item in items
+            if not (
+                algerian
+                and legal_refs.is_foreign_code_url(str(item.get("url") or ""))
+            )
+        ]
+
+    cached = keep(_cached_web_sources(query, lang))
     if cached:
         return cached[:limit]
     if time.monotonic() < _web_offline_until:
-        return _cached_web_sources(query, lang, allow_stale=True)[:limit]
+        return keep(_cached_web_sources(query, lang, allow_stale=True))[:limit]
     tasks = {
         asyncio.create_task(_ddg_sources(query, limit)),
         asyncio.create_task(_wiki_source(query, lang)),
@@ -1414,6 +1435,8 @@ async def _web_lookup_many(
     seen = set()
     unique: List[Dict[str, str]] = []
     for item in sources:
+        if algerian and legal_refs.is_foreign_code_url(str(item.get("url") or "")):
+            continue
         key = (item.get("url") or item.get("title") or "").strip().lower()
         if not key or key in seen:
             continue
@@ -1424,7 +1447,7 @@ async def _web_lookup_many(
     if unique:
         _store_web_sources(query, lang, unique)
         return unique
-    stale = _cached_web_sources(query, lang, allow_stale=True)
+    stale = keep(_cached_web_sources(query, lang, allow_stale=True))
     if stale:
         return stale[:limit]
     # Nothing came back (offline, blocked or no results). Do not make every
@@ -1897,8 +1920,16 @@ def _llm_context(
     lang: str = "fr",
     deep: bool = False,
     provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
+    authority: Optional[Dict[str, Any]] = None,
 ) -> str:
     blocks = []
+    # A verified article of the named code outranks everything else: it is the
+    # governing provision the member cited, quoted verbatim.
+    if authority:
+        blocks.append(
+            "VERIFIED STATUTE ARTICLE (this is the governing provision):\n"
+            + legal_refs.context_block(authority, lang)
+        )
     # Material the member pasted or attached is the highest-priority context.
     # Without this block the model would answer from a general web search and
     # ignore the sources it was explicitly given.
@@ -2500,6 +2531,7 @@ async def _ask_llm(
     agent: Optional[Dict[str, Any]] = None,
     jurisdiction: Optional[Dict[str, Any]] = None,
     provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
+    authority: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ask the selected provider for a grounded answer.
 
@@ -2516,7 +2548,7 @@ async def _ask_llm(
         return None
     deep = str(mode or "normal").lower() in ("complex", "deep", "research", "dossier")
 
-    context = _llm_context(ranked, web_sources, lang, deep, provided_sources)
+    context = _llm_context(ranked, web_sources, lang, deep, provided_sources, authority)
     resolved_text = (resolved or "").strip()
     topic_line = (
         f"Question with conversation context: {resolved_text}\n"
@@ -2524,6 +2556,14 @@ async def _ask_llm(
         else ""
     )
     source_rule = ""
+    if authority:
+        source_rule = (
+            "A verified article of the Algerian code the member cited is quoted below. "
+            "Lead with that article, quote its operative words faithfully, and explain "
+            "them in plain language. Do not substitute foreign law (for example the US "
+            "UCC) and do not invent an article number or wording. If the article is "
+            "repealed, say so first.\n"
+        )
     if provided_sources:
         source_rule = (
             "The member supplied the sources below. Base the answer primarily on them, "
@@ -2611,6 +2651,16 @@ async def _answer_question(
             provided_sources = []
     provided_sources = list(provided_sources or [])
 
+    # An exact citation ("article 446 du code de commerce") is answered from
+    # the consolidated text itself. This runs before any generic web search, so
+    # a US UCC page can never answer an Algerian question, and it stays fully
+    # deterministic when no model is configured.
+    statute = None
+    if curated and not provided_sources:
+        statute = await legal_refs.lookup(
+            asked, lang, fast=fast, country=jurisdiction["code"]
+        )
+
     result = local_answer(merged, lang)
     result["question"] = asked
     result["language"] = lang
@@ -2641,6 +2691,45 @@ async def _answer_question(
             body = str(base.get("answer") or "").strip()
             base["answer"] = f"{notice}\n\n{body}".strip()
         return base
+
+    if statute:
+        base = legal_refs.compose(statute, lang)
+        base["question"] = asked
+        base["followup"] = followup
+        base["language"] = lang
+        base["mode"] = "complex" if deep else "normal"
+        if turns:
+            base["history_length"] = len(turns)
+        if deep:
+            points = legal_refs.key_points(statute, lang, limit=8)
+            if points:
+                heading = {
+                    "fr": "Points clés",
+                    "en": "Key points",
+                    "ar": "النقاط الرئيسية",
+                }[lang]
+                base["answer"] = (
+                    str(base["answer"]).rstrip()
+                    + f"\n\n**{heading}**\n\n"
+                    + "\n".join(f"- {point}" for point in points)
+                )
+        if _llm_ready(agent):
+            enhanced = await _ask_llm(
+                asked,
+                lang,
+                [],
+                turns,
+                "complex" if deep else "normal",
+                None,
+                merged if followup else None,
+                on_token,
+                agent=agent,
+                jurisdiction=jurisdiction,
+                authority=statute,
+            )
+            if enhanced:
+                _apply_llm(base, enhanced, deep)
+        return _decorate(base)
 
     if not result["topics"] and not result["actions"]:
         if not followup and not provided_sources:

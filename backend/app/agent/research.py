@@ -40,6 +40,7 @@ from urllib.parse import quote, unquote, urlparse
 import httpx
 
 from app.agent import jurisdiction as jur
+from app.agent import legal_refs
 from app.agent import member_sources
 from app.agent import sources as source_catalog
 from app.agent.speech import plain_speech
@@ -313,6 +314,16 @@ async def _search_all(
             score += 1.2
         if row.get("curated"):
             score += 0.8
+        # A foreign statute consolidation is never relevant to an Algerian
+        # question, however well its snippet matches the words.
+        if str(country or "DZ").strip().upper() in (
+            "DZ",
+            "DZA",
+            "ALGERIA",
+            "ALGÉRIE",
+            "الجزائر",
+        ) and legal_refs.is_foreign_code_url(str(row.get("url") or "")):
+            score -= 6.0
         # Homepages and generic indexes are rarely the answer itself.
         path = urlparse(row.get("url") or "").path or "/"
         if path in ("", "/"):
@@ -979,6 +990,10 @@ def _research_prompt(
         + scope
         + "Rules:\n"
         "- Answer the member's question directly and in depth; do not give a short summary.\n"
+        "- A source marked verified statute is the exact article of the code the member "
+        "cited, taken from a consolidated text. Lead with it, quote its operative words, "
+        "and explain them. Never replace it with foreign law (such as the US UCC) and "
+        "never invent an article number or wording.\n"
         "- Some extracts are marked member-provided. They are the member's own sources: "
         "use them first, and do not replace them with a general web search.\n"
         "- Use only the provided extracts; never invent an article, date or figure.\n"
@@ -997,7 +1012,11 @@ def _research_prompt(
         kind = (
             "member-provided"
             if source.get("member")
-            else ("official" if source.get("official") else "reference")
+            else (
+                "verified statute"
+                if source.get("statute")
+                else ("official" if source.get("official") else "reference")
+            )
         )
         body = _relevant_text(
             question, source.get("text") or source.get("excerpt") or "", 3800, 14
@@ -1138,9 +1157,21 @@ async def run_research(
             str(item.get("title") or "") for item in provided
         ).strip()[:300]
 
+    # 0b. An exact citation is resolved from the consolidated code itself. This
+    # is the primary source of the dossier and it works offline.
+    statute = None
+    if not provided and jurisdiction["curated"]:
+        statute = await legal_refs.lookup(
+            asked, lang, country=jurisdiction["code"]
+        )
+
     # 1. Search.
     await send("status", step="searching", message="searching")
-    if search_text:
+    if statute:
+        # The exact article is already in hand; a broad search adds foreign
+        # codes and gazette noise, so the dossier stays on the provision.
+        results = []
+    elif search_text:
         try:
             results = await asyncio.wait_for(
                 _search_all(search_text, lang, country=jurisdiction["code"]),
@@ -1158,21 +1189,34 @@ async def run_research(
             not in provided_urls
         ]
     curated = sum(1 for row in results if row.get("curated"))
+    search_rows = [
+        {
+            "title": row.get("title"),
+            "url": row.get("url"),
+            "domain": row.get("domain"),
+            "official": bool(row.get("official")),
+            "curated": bool(row.get("curated")),
+        }
+        for row in results[:MAX_RESULTS]
+    ]
+    if statute:
+        preview = legal_refs.as_source(statute, lang)
+        search_rows.insert(
+            0,
+            {
+                "title": preview.get("title"),
+                "url": preview.get("url"),
+                "domain": preview.get("domain"),
+                "official": bool(preview.get("official")),
+                "curated": True,
+            },
+        )
     await send(
         "search",
-        count=len(results),
-        curated=curated,
+        count=len(results) + (1 if statute else 0),
+        curated=curated + (1 if statute else 0),
         provided=len(provided),
-        results=[
-            {
-                "title": row.get("title"),
-                "url": row.get("url"),
-                "domain": row.get("domain"),
-                "official": bool(row.get("official")),
-                "curated": bool(row.get("curated")),
-            }
-            for row in results[:MAX_RESULTS]
-        ],
+        results=search_rows,
     )
 
     # 2. Download and extract.
@@ -1242,14 +1286,33 @@ async def run_research(
         if tasks:
             await asyncio.gather(*tasks)
 
+    if statute:
+        # The verified article is the first and governing source.
+        dossiers.insert(0, legal_refs.as_source(statute, lang))
+        await send(
+            "source",
+            index=1,
+            title=legal_refs.as_source(statute, lang).get("title"),
+            url=statute["url"],
+            domain="",
+            official=bool(statute["code"]["official"]),
+            chars=len(statute["article"]["text"]),
+            kind="text",
+            statute=True,
+        )
+
     dossiers.sort(
         key=lambda item: (
             0
-            if item.get("member")
+            if item.get("statute")
             else (
                 1
-                if item.get("official")
-                else (2 if item.get("curated") else 3)
+                if item.get("member")
+                else (
+                    2
+                    if item.get("official")
+                    else (3 if item.get("curated") else 4)
+                )
             ),
             int(item.get("order") or 99),
         )
@@ -1261,7 +1324,13 @@ async def run_research(
 
     # 3. Deterministic analysis always runs, so the dossier is useful offline.
     points = _key_points(asked, dossiers, lang)
-    fallback = _extractive_answer(asked, lang, dossiers, points)
+    if statute:
+        points = legal_refs.key_points(statute, lang, limit=10) + points
+    fallback = (
+        legal_refs.compose(statute, lang)["answer"]
+        if statute
+        else _extractive_answer(asked, lang, dossiers, points)
+    )
     if not dossiers:
         local = await _local_fallback_answer(asked, lang)
         if local:
@@ -1314,14 +1383,19 @@ async def run_research(
         source.pop("text", None)
 
     stats = {
-        "searched": len(results),
+        "searched": len(results) + (1 if statute else 0),
         "provided": len(provided),
         "downloaded": len(dossiers),
         "official": sum(1 for source in dossiers if source.get("official")),
         "chars": sum(int(source.get("chars") or 0) for source in dossiers),
         "bytes": budget["bytes"],
+        "statute": 1 if statute else 0,
     }
-    engine = "model" if synthesised else ("lawbase" if not dossiers else "extractive")
+    engine = (
+        "model"
+        if synthesised
+        else ("statute" if statute else ("lawbase" if not dossiers else "extractive"))
+    )
 
     dossier: Dict[str, Any] = {
         "id": dossier_id,

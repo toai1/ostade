@@ -162,6 +162,31 @@ SOURCES: List[Dict[str, Any]] = [
         },
     },
     {
+        "id": "commerce",
+        "names": {
+            "ar": "وزارة التجارة — قانون التجارة",
+            "fr": "Ministère du Commerce — code de commerce",
+            "en": "Ministry of Commerce — Commercial Code",
+        },
+        "domain": "commerce.gov.dz",
+        "url": "https://www.commerce.gov.dz/fr/code-du-commerce",
+        "category": "legislation",
+        "official": True,
+        "weight": 9,
+        "keywords": [
+            "commerce", "commercial", "code de commerce", "societe", "societes",
+            "commercant", "registre de commerce", "facture", "cheque", "effet",
+            "lettre de change", "billet a ordre", "rechange", "concurrence",
+            "marque", "fonds de commerce", "تجارة", "قانون التجارة", "شركة",
+            "تاجر", "السجل التجاري", "كمبيالة", "شيك", "منافسة",
+        ],
+        "note": {
+            "ar": "النص الموحد لقانون التجارة، livres 1-5.",
+            "fr": "Texte consolidé du code de commerce (livres 1 à 5).",
+            "en": "Consolidated Commercial Code (books 1 to 5).",
+        },
+    },
+    {
         "id": "dgapr",
         "names": {
             "ar": "المديرية العامة لإدارة السجون وإعادة الإدماج",
