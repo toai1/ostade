@@ -277,11 +277,11 @@ async def _search_all(
     question: str, lang: str, country: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """Run the curated site searches in parallel and return unique results."""
-    queries = source_catalog.search_queries(question, lang, limit=6, country=country)
+    queries = source_catalog.search_queries(question, lang, limit=8, country=country)
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "fr,en;q=0.7,ar;q=0.6"}
     results: List[Dict[str, Any]] = []
     async with httpx.AsyncClient(headers=headers, follow_redirects=True) as client:
-        semaphore = asyncio.Semaphore(4)
+        semaphore = asyncio.Semaphore(6)
 
         async def run(query: str, source_id: Optional[str]) -> None:
             async with semaphore:
@@ -810,8 +810,14 @@ def _key_points(question: str, sources: Sequence[Dict[str, Any]], lang: str, lim
                 score += 0.8
             if len(sentence) > 120:
                 score += 0.3
-            if source.get("official") and overlap:
-                score += 0.5
+            # A point taken from an official Algerian text is worth more than
+            # the same idea on a foreign blog; curated legal sites sit between.
+            if overlap and source.get("official"):
+                score += 1.2
+            elif overlap and source.get("curated"):
+                score += 0.4
+            elif not overlap and not source.get("curated"):
+                score -= 0.5
             if overlap and re.search(r"\b(article|art\.|المادة|loi n|décret|مرسوم)\b", folded):
                 score += 1.0
             scored.append((score, sentence))
@@ -1175,7 +1181,7 @@ async def run_research(
         try:
             results = await asyncio.wait_for(
                 _search_all(search_text, lang, country=jurisdiction["code"]),
-                timeout=38,
+                timeout=48,
             )
         except Exception:
             results = []

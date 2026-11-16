@@ -237,12 +237,53 @@ ENTRIES = [
             ],
         },
         "keywords": [
-            "travail", "salarié", "employeur", "salaire", "congé", "heures supplémentaires", "cdd", "cdi", "cnas",
-            "عمل", "عامل", "أجر", "عطلة", "ساعات إضافية", "عقد عمل", "تسريح", "ضمان اجتماعي",
+            "travail", "salarié", "employeur", "salaire", "congé", "heures supplémentaires", "cdd", "cdi",
+            "عمل", "عامل", "أجر", "عطلة", "ساعات إضافية", "عقد عمل", "تسريح",
             "employment", "wage", "leave", "overtime",
         ],
         "source": "Loi n° 90-11 du 21 avril 1990 relative aux relations de travail",
         "source_ar": "القانون رقم 90-11 المؤرخ في 21 أفريل 1990 المتعلق بعلاقات العمل",
+    },
+    {
+        "id": "social_security",
+        "domains": ["social"],
+        "titles": {
+            "ar": "الضمان الاجتماعي والتقاعد",
+            "fr": "Sécurité sociale et retraite",
+            "en": "Social security and pensions",
+        },
+        "summaries": {
+            "ar": "ينظّم قانون التأمينات الاجتماعية والتزامات المؤمَّن لهم آليات التقاعد والمرض والأمومة وحوادث العمل. يتبع الأجراء الصندوق الوطني للتأمينات الاجتماعية للعمال الأجراء (CNAS)، ويتبع غير الأجراء والمهن الحرة الصندوق الوطني للضمان الاجتماعي لغير الأجراء (CASNOS). تُحدَّد شروط السن ومدة الاشتراك وحساب المعاش بموجب القانون والتنظيم، ويُحتسب المعاش على أساس الأجر الخاضع للاشتراك وعدد سنوات التأمين.",
+            "fr": "Les assurances sociales organisent la retraite, la maladie, la maternité et les accidents du travail. Les salariés relèvent de la CNAS, les non-salariés et professions libérales de la CASNOS. Les conditions d'âge, de durée d'assurance et le calcul de la pension sont fixés par la loi et les textes d'application ; la pension dépend du salaire soumis à cotisation et des années d'affiliation.",
+            "en": "Social insurance law governs retirement, sickness, maternity and work accidents. Salaried employees are covered by CNAS; self-employed and liberal professions by CASNOS. Age conditions, required contribution periods and pension calculation are set by law and implementing texts; the pension depends on the contributory wage and years of affiliation.",
+        },
+        "points": {
+            "ar": [
+                "اطلب من الصندوق كشف الاشتراكات والسنوات المعتمدة قبل حساب المعاش.",
+                "أودع طلب التقاعد قبل نهاية النشاط واحتفظ بوصل الإيداع.",
+                "تحقّق من الأجر المرجعي والاقتطاعات، واعترض على الحساب أمام لجنة الطعن.",
+            ],
+            "fr": [
+                "Demandez à la caisse le relevé des cotisations et des années validées.",
+                "Déposez la demande de retraite avant la cessation d'activité et gardez le récépissé.",
+                "Vérifiez le salaire de référence et les retenues, puis contestez le calcul devant la commission de recours.",
+            ],
+            "en": [
+                "Ask the fund for the contribution statement and validated years.",
+                "File the pension claim before ceasing activity and keep the receipt.",
+                "Check the reference wage and deductions, then challenge the calculation before the review commission.",
+            ],
+        },
+        "keywords": [
+            "retraite", "pension", "sécurité sociale", "assurance sociale", "cotisation",
+            "affiliation", "prestation", "allocation", "maladie", "maternité",
+            "accident du travail", "invalidité", "cnas", "casnos",
+            "تقاعد", "معاش", "ضمان اجتماعي", "تأمين اجتماعي", "اشتراك", "تصريح",
+            "تعويض", "مرض", "أمومة", "حادث عمل", "عجز", "كناس", "كاسنوس",
+            "social security", "pension", "contribution", "sickness", "maternity",
+        ],
+        "source": "Loi n° 83-11 du 2 juillet 1983 relative aux assurances sociales et loi n° 83-14 relative aux obligations des assujettis",
+        "source_ar": "القانون 83-11 المؤرخ في 2 يوليو 1983 المتعلق بالتأمينات الاجتماعية والقانون 83-14 المتعلق بالتزامات المؤمَّن لهم",
     },
     {
         "id": "labor_dismissal",

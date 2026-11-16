@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import html
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -44,6 +45,66 @@ _SKIP_HOSTS = (
     "search.yahoo.com",
     "r.search.yahoo.com",
 )
+
+# Words that carry no meaning for a search query; a result that matches only
+# one of them is not evidence that it answers the question.
+_STOPWORDS = frozenset(
+    """
+    a au aux avec ce ces dans de des du elle en et eux il je la le les leur
+    lui ma mais me meme mes moi mon ne nos notre nous on ou par pas pour qu
+    que qui sa se ses son sur ta te tes toi ton tu un une vos votre vous y
+    the a an and are as at be by for from how in is it of on or that the this
+    to was were what when where which who why with you your
+    ما من في على عن الى إلى هل هو هي هم مع هذا هذه ذلك التي الذي كان كانت
+    كيف لماذا متى اين أين
+    """.split()
+)
+
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def _query_terms(query: str) -> List[str]:
+    """Significant words of a query, without accents or ``site:`` filters."""
+    text = re.sub(r"\bsite:\S+", " ", _fold(query))
+    terms: List[str] = []
+    for word in _WORD_RE.findall(text):
+        if len(word) < 3 or word in _STOPWORDS or word in terms:
+            continue
+        terms.append(word)
+    return terms[:12]
+
+
+def _relevant(row: Dict[str, Any], terms: List[str]) -> bool:
+    """True when a result plausibly answers the query.
+
+    A catalogued legal site is always trusted; the token check only guards
+    against an unrelated hit from a generic site (a forum post, a video).
+    """
+    if not terms:
+        return True
+    url = str(row.get("url") or "")
+    try:
+        from app.agent import sources as source_catalog
+
+        if source_catalog.source_for_url(url) is not None:
+            return True
+    except Exception:
+        pass
+    haystack = _fold(
+        " ".join(
+            [
+                str(row.get("title") or ""),
+                str(row.get("snippet") or ""),
+                url,
+            ]
+        )
+    )
+    return any(term in haystack for term in terms)
 
 
 def _clean(value: str, limit: int = 600) -> str:
@@ -224,10 +285,16 @@ async def search(
         )
         close = True
     try:
+        terms = _query_terms(text)
         for engine in (_duckduckgo, _yahoo, _bing):
             rows = await engine(client, text, limit)
-            if rows:
-                return rows
+            if not rows:
+                continue
+            filtered = [row for row in rows if _relevant(row, terms)]
+            if filtered:
+                return filtered
+        # Every engine answered with pages that have nothing to do with the
+        # query (a video, a forum thread). No result is better than junk.
         return []
     finally:
         if close:

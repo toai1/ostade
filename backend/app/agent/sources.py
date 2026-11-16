@@ -41,6 +41,7 @@ SOURCES: List[Dict[str, Any]] = [
         "category": "legislation",
         "official": True,
         "weight": 10,
+        "always": True,
         "keywords": [
             "loi", "texte", "journal officiel", "decret", "arrete", "code",
             "قانون", "مرسوم", "قرار", "الجريدة الرسمية", "نص",
@@ -63,6 +64,7 @@ SOURCES: List[Dict[str, Any]] = [
         "category": "legislation",
         "official": True,
         "weight": 10,
+        "always": True,
         "keywords": [
             "joradp", "journal officiel", "publication", "edition",
             "الجريدة الرسمية", "النشرة الرسمية",
@@ -153,7 +155,11 @@ SOURCES: List[Dict[str, Any]] = [
         "weight": 8,
         "keywords": [
             "procedure", "tribunal", "justice", "greffe", "casier", "acte",
+            "famille", "mariage", "divorce", "garde", "pension alimentaire",
+            "succession", "nationalite", "etat civil",
             "إجراء", "محكمة", "عدالة", "وزارة العدل", "سجل", "وثيقة",
+            "الأسرة", "زواج", "طلاق", "حضانة", "نفقة", "ميراث", "جنسية",
+            "الحالة المدنية",
         ],
         "note": {
             "ar": "الإجراءات والخدمات القضائية.",
@@ -516,6 +522,376 @@ SOURCES: List[Dict[str, Any]] = [
             "en": "Trademarks, patents and industrial property.",
         },
     },
+    {
+        "id": "ora_constantine",
+        "names": {
+            "ar": "منظمة المحامين لناحية قسنطينة",
+            "fr": "Ordre des avocats de Constantine",
+            "en": "Constantine Bar Association",
+        },
+        "domain": "oraconstantine.com",
+        "url": "https://oraconstantine.com/",
+        "category": "legal_aid",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "avocat", "barreau", "constantine", "ordre des avocats",
+            "assistance judiciaire", "aide juridictionnelle", "tableau",
+            "honoraires", "deontologie", "procedure", "محام", "منظمة المحامين",
+            "قسنطينة", "جدول المحامين", "مساعدة قضائية", "أتعاب", "أخلاقيات",
+            "إجراء",
+        ],
+        "note": {
+            "ar": "منصة منظمة المحامين بقسنطينة: القوانين، المساعدة القضائية، جدول المحامين والخدمات القضائية.",
+            "fr": "Plateforme du barreau de Constantine : lois, aide juridictionnelle, tableau et services judiciaires.",
+            "en": "Constantine bar platform: laws, legal aid, roll of lawyers and court services.",
+        },
+    },
+    {
+        "id": "elmouhami",
+        "names": {
+            "ar": "موقع المحامي — الثقافة القانونية",
+            "fr": "El Mouhami — droit algérien",
+            "en": "El Mouhami — Algerian law",
+        },
+        "domain": "elmouhami.com",
+        "aliases": ["elmouhami.dz"],
+        "url": "https://elmouhami.com/",
+        "category": "library",
+        "official": False,
+        "weight": 7,
+        "keywords": [
+            "code", "loi", "jurisprudence", "famille", "mariage", "divorce",
+            "garde", "pension", "succession", "heritage", "nationalite",
+            "قانون الأسرة", "زواج", "طلاق", "حضانة", "نفقة", "ميراث",
+            "جنسية", "قرارات قضائية", "مقالات قانونية", "مذكرات", "مدونة",
+            "قانون", "اجتهاد",
+        ],
+        "note": {
+            "ar": "نصوص القوانين الجزائرية، قرارات قضائية، قانون الأسرة ومقالات وشرح قانوني.",
+            "fr": "Textes de lois algériennes, décisions de justice, droit de la famille et analyses.",
+            "en": "Algerian statutes, court decisions, family law and legal commentary.",
+        },
+    },
+    {
+        "id": "barreau_alger",
+        "names": {
+            "ar": "منظمة محامي الجزائر",
+            "fr": "Ordre des avocats d'Alger",
+            "en": "Algiers Bar Association",
+        },
+        "domain": "barreau-alger.org",
+        "url": "https://www.barreau-alger.org/",
+        "category": "legal_aid",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "avocat", "barreau", "ordre", "assistance judiciaire",
+            "aide juridictionnelle", "deontologie", "tableau", "محام",
+            "منظمة المحامين", "الجزائر", "مساعدة قضائية", "أخلاقيات", "جدول",
+        ],
+        "note": {
+            "ar": "منظمة محامي الجزائر: المساعدة القضائية، أخلاقيات المهنة والخدمات.",
+            "fr": "Barreau d'Alger : aide juridictionnelle, déontologie et services.",
+            "en": "Algiers bar: legal aid, professional ethics and services.",
+        },
+    },
+    {
+        "id": "juricaf",
+        "names": {
+            "ar": "جوريكاڤ — اجتهاد المحاكم العليا",
+            "fr": "Juricaf — jurisprudence des cours suprêmes",
+            "en": "Juricaf — supreme court case law",
+        },
+        "domain": "juricaf.org",
+        "url": "https://juricaf.org/",
+        "category": "judiciary",
+        "official": False,
+        "weight": 6,
+        "keywords": [
+            "jurisprudence", "cour supreme", "cassation", "arret", "pourvoi",
+            "decision", "اجتهاد", "المحكمة العليا", "قرار", "نقض", "طعن",
+        ],
+        "note": {
+            "ar": "قاعدة اجتهادات المحاكم العليا في البلدان الفرنكوفونية.",
+            "fr": "Base de jurisprudence des cours suprêmes francophones.",
+            "en": "Case-law database of francophone supreme courts.",
+        },
+    },
+    {
+        "id": "droit_afrique",
+        "names": {
+            "ar": "قانون إفريقيا — النصوص الموحدة",
+            "fr": "Droit-Afrique — textes consolidés",
+            "en": "Droit-Afrique — consolidated texts",
+        },
+        "domain": "droit-afrique.com",
+        "url": "https://www.droit-afrique.com/",
+        "category": "library",
+        "official": False,
+        "weight": 6,
+        "keywords": [
+            "code", "texte", "loi", "afrique", "pdf", "droit des affaires",
+            "مدونة", "نصوص", "قانون", "إفريقيا", "أعمال",
+        ],
+        "note": {
+            "ar": "نصوص قانونية موحدة لبلدان إفريقية، بما فيها الجزائر.",
+            "fr": "Textes juridiques consolidés de pays africains, dont l'Algérie.",
+            "en": "Consolidated legal texts of African countries, including Algeria.",
+        },
+    },
+    {
+        "id": "mfdgi",
+        "names": {
+            "ar": "المديرية العامة للضرائب",
+            "fr": "Direction générale des impôts",
+            "en": "General Tax Directorate",
+        },
+        "domain": "mfdgi.gov.dz",
+        "url": "https://www.mfdgi.gov.dz/",
+        "category": "tax",
+        "official": True,
+        "weight": 8,
+        "keywords": [
+            "impot", "impots", "fiscal", "fiscalite", "taxe", "tva", "irg",
+            "ibs", "ifu", "cadastre", "contribution", "declaration",
+            "ضريبة", "ضرائب", "جباية", "رسوم", "تصريح", "طابع", "وعاء",
+        ],
+        "note": {
+            "ar": "قانون الضرائب والإجراءات الجبائية والتصريحات.",
+            "fr": "Code des impôts, procédures fiscales et déclarations.",
+            "en": "Tax code, tax procedures and filings.",
+        },
+    },
+    {
+        "id": "cnas",
+        "names": {
+            "ar": "الصندوق الوطني للتأمينات الاجتماعية للعمال الأجراء",
+            "fr": "CNAS — sécurité sociale des salariés",
+            "en": "CNAS — employees' social security",
+        },
+        "domain": "cnas.dz",
+        "url": "https://www.cnas.dz/",
+        "category": "social",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "securite sociale", "assurance sociale", "retraite", "maladie",
+            "maternite", "accident du travail", "allocation", "cotisation",
+            "ضمان اجتماعي", "تأمين اجتماعي", "تقاعد", "مرض", "أمومة",
+            "حادث عمل", "تعويض", "اشتراك",
+        ],
+        "note": {
+            "ar": "التأمينات الاجتماعية للأجراء: التقاعد، المرض، الأمومة وحوادث العمل.",
+            "fr": "Sécurité sociale des salariés : retraite, maladie, maternité, accidents du travail.",
+            "en": "Employees' social security: pensions, sickness, maternity and work accidents.",
+        },
+    },
+    {
+        "id": "casnos",
+        "names": {
+            "ar": "الصندوق الوطني للضمان الاجتماعي لغير الأجراء",
+            "fr": "CASNOS — sécurité sociale des non-salariés",
+            "en": "CASNOS — self-employed social security",
+        },
+        "domain": "casnos.dz",
+        "url": "https://www.casnos.dz/",
+        "category": "social",
+        "official": True,
+        "weight": 6,
+        "keywords": [
+            "casnos", "non salarie", "independant", "commercant",
+            "profession liberale", "retraite", "cotisation", "تقاعد",
+            "غير أجير", "مستقل", "تاجر", "مهنة حرة", "اشتراك",
+        ],
+        "note": {
+            "ar": "الضمان الاجتماعي لغير الأجراء والمهن الحرة.",
+            "fr": "Sécurité sociale des non-salariés et professions libérales.",
+            "en": "Social security for self-employed and liberal professions.",
+        },
+    },
+    {
+        "id": "cnr",
+        "names": {
+            "ar": "الصندوق الوطني للتقاعد",
+            "fr": "CNR — caisse nationale des retraites",
+            "en": "CNR — national pension fund",
+        },
+        "domain": "cnr.dz",
+        "url": "https://www.cnr.dz/",
+        "category": "social",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "retraite", "pension", "cnr", "calcul", "carriere", "releve",
+            "cotisation", "age de depart", "liquidation", "تقاعد", "معاش",
+            "حساب", "المسار المهني", "اشتراك", "تصفية الحقوق",
+        ],
+        "note": {
+            "ar": "حساب التقاعد، شروط السن والاشتراك وتصفية الحقوق.",
+            "fr": "Calcul de la retraite, conditions d'âge et de cotisation, liquidation.",
+            "en": "Pension calculation, age and contribution conditions, benefits.",
+        },
+    },
+    {
+        "id": "interieur",
+        "names": {
+            "ar": "وزارة الداخلية والجماعات المحلية",
+            "fr": "Ministère de l'Intérieur",
+            "en": "Ministry of the Interior",
+        },
+        "domain": "interieur.gov.dz",
+        "url": "https://www.interieur.gov.dz/",
+        "category": "ministry",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "etat civil", "nationalite", "association", "passeport",
+            "carte nationale", "wilaya", "commune", "immigration", "elections",
+            "الحالة المدنية", "الجنسية", "جمعية", "جواز سفر", "بطاقة وطنية",
+            "ولاية", "بلدية", "هجرة", "انتخابات",
+        ],
+        "note": {
+            "ar": "الحالة المدنية، الجنسية، الجمعيات والجماعات المحلية.",
+            "fr": "État civil, nationalité, associations et collectivités locales.",
+            "en": "Civil status, nationality, associations and local government.",
+        },
+    },
+    {
+        "id": "sante",
+        "names": {
+            "ar": "وزارة الصحة",
+            "fr": "Ministère de la Santé",
+            "en": "Ministry of Health",
+        },
+        "domain": "sante.gov.dz",
+        "url": "https://www.sante.gov.dz/",
+        "category": "ministry",
+        "official": True,
+        "weight": 6,
+        "keywords": [
+            "sante", "hopital", "medecin", "pharmacie", "medicament",
+            "assurance maladie", "الصحة", "مستشفى", "طبيب", "صيدلية",
+            "دواء", "مرض",
+        ],
+        "note": {
+            "ar": "التشريع الصحي، الأدوية والمؤسسات الاستشفائية.",
+            "fr": "Législation sanitaire, médicaments et établissements de santé.",
+            "en": "Health legislation, medicines and health institutions.",
+        },
+    },
+    {
+        "id": "banque_algerie",
+        "names": {
+            "ar": "بنك الجزائر",
+            "fr": "Banque d'Algérie",
+            "en": "Bank of Algeria",
+        },
+        "domain": "bank-of-algeria.dz",
+        "url": "https://www.bank-of-algeria.dz/",
+        "category": "finance",
+        "official": True,
+        "weight": 7,
+        "keywords": [
+            "banque", "bancaire", "credit", "change", "monnaie",
+            "financement", "taux", "بنك", "مصرف", "قرض", "صرف", "عملة",
+            "تمويل", "فائدة",
+        ],
+        "note": {
+            "ar": "القانون البنكي، تنظيم الصرف والسياسة النقدية.",
+            "fr": "Droit bancaire, réglementation des changes et politique monétaire.",
+            "en": "Banking law, exchange regulations and monetary policy.",
+        },
+    },
+    {
+        "id": "cosob",
+        "names": {
+            "ar": "لجنة تنظيم عمليات البورصة",
+            "fr": "COSOB — bourse et marchés financiers",
+            "en": "COSOB — stock exchange regulator",
+        },
+        "domain": "cosob.org",
+        "url": "https://www.cosob.org/",
+        "category": "finance",
+        "official": True,
+        "weight": 6,
+        "keywords": [
+            "bourse", "valeurs mobilieres", "opcvm", "marche financier",
+            "investissement", "بورصة", "أوراق مالية", "استثمار", "سوق مالي",
+        ],
+        "note": {
+            "ar": "تنظيم البورصة والاستثمار المالي.",
+            "fr": "Régulation de la bourse et de l'investissement financier.",
+            "en": "Stock exchange and financial investment regulation.",
+        },
+    },
+    {
+        "id": "cna",
+        "names": {
+            "ar": "المجلس الوطني للتأمينات",
+            "fr": "Conseil national des assurances",
+            "en": "National Insurance Council",
+        },
+        "domain": "cna.dz",
+        "url": "https://www.cna.dz/",
+        "category": "insurance",
+        "official": True,
+        "weight": 6,
+        "keywords": [
+            "assurance", "assurances", "sinistre", "police", "indemnisation",
+            "risque", "تأمين", "حادث", "تعويض", "وثيقة تأمين", "خطر",
+        ],
+        "note": {
+            "ar": "قانون التأمينات والتعويض عن الأضرار.",
+            "fr": "Droit des assurances et indemnisation des sinistres.",
+            "en": "Insurance law and claims compensation.",
+        },
+    },
+    {
+        "id": "caci",
+        "names": {
+            "ar": "غرفة التجارة والصناعة",
+            "fr": "Chambre algérienne de commerce et d'industrie",
+            "en": "Algerian Chamber of Commerce and Industry",
+        },
+        "domain": "caci.dz",
+        "url": "https://www.caci.dz/",
+        "category": "registry",
+        "official": True,
+        "weight": 6,
+        "keywords": [
+            "chambre de commerce", "entreprise", "arbitrage", "mediation",
+            "import", "export", "commerce exterieur", "غرفة التجارة",
+            "مؤسسة", "تحكيم", "وساطة", "استيراد", "تصدير", "تجارة خارجية",
+        ],
+        "note": {
+            "ar": "خدمات المؤسسات، التحكيم والوساطة والتجارة الخارجية.",
+            "fr": "Services aux entreprises, arbitrage, médiation et commerce extérieur.",
+            "en": "Business services, arbitration, mediation and foreign trade.",
+        },
+    },
+    {
+        "id": "lexalgeria",
+        "names": {
+            "ar": "ليكس الجزائر — قانون الأعمال",
+            "fr": "LexAlgeria — droit des affaires",
+            "en": "LexAlgeria — business law",
+        },
+        "domain": "lexalgeria.com",
+        "url": "https://www.lexalgeria.com/",
+        "category": "doctrine",
+        "official": False,
+        "weight": 5,
+        "keywords": [
+            "affaires", "societes", "investissement", "contrat", "commercial",
+            "droit des affaires", "أعمال", "شركات", "استثمار", "عقد", "تجاري",
+        ],
+        "note": {
+            "ar": "تحليلات في قانون الأعمال والاستثمار.",
+            "fr": "Analyses en droit des affaires et de l'investissement.",
+            "en": "Business and investment law analysis.",
+        },
+    },
 ]
 
 CATEGORY_LABELS: Dict[str, Dict[str, str]] = {
@@ -532,6 +908,10 @@ CATEGORY_LABELS: Dict[str, Dict[str, str]] = {
     "oversight": {"ar": "رقابة", "fr": "Contrôle", "en": "Oversight"},
     "registry": {"ar": "السجل التجاري", "fr": "Registre", "en": "Registry"},
     "ip": {"ar": "الملكية الفكرية", "fr": "Propriété intellectuelle", "en": "Intellectual property"},
+    "tax": {"ar": "الضرائب", "fr": "Fiscalité", "en": "Tax"},
+    "social": {"ar": "الضمان الاجتماعي", "fr": "Sécurité sociale", "en": "Social security"},
+    "finance": {"ar": "المالية", "fr": "Finance", "en": "Finance"},
+    "insurance": {"ar": "التأمين", "fr": "Assurance", "en": "Insurance"},
 }
 
 _BY_ID = {entry["id"]: entry for entry in SOURCES}
@@ -587,9 +967,9 @@ def catalog(lang: Optional[str] = None) -> List[Dict[str, Any]]:
 def official_domains() -> List[str]:
     seen: List[str] = []
     for entry in SOURCES:
-        domain = str(entry["domain"]).lower()
-        if domain and domain not in seen:
-            seen.append(domain)
+        for domain in _entry_domains(entry):
+            if domain and domain not in seen:
+                seen.append(domain)
     return seen
 
 
@@ -603,14 +983,24 @@ def _host(url: str) -> str:
     return host
 
 
+def _entry_domains(entry: Dict[str, Any]) -> List[str]:
+    """Primary domain first, then any aliases the site is also known by."""
+    domains = [str(entry["domain"]).lower()]
+    for alias in entry.get("aliases") or []:
+        value = str(alias).lower().strip(".")
+        if value:
+            domains.append(value)
+    return domains
+
+
 def source_for_domain(domain: str) -> Optional[Dict[str, Any]]:
     host = str(domain or "").lower().strip(".")
     if host.startswith("www."):
         host = host[4:]
     for entry in SOURCES:
-        candidate = str(entry["domain"]).lower()
-        if host == candidate or host.endswith("." + candidate):
-            return entry
+        for candidate in _entry_domains(entry):
+            if host == candidate or host.endswith("." + candidate):
+                return entry
     return None
 
 
@@ -657,7 +1047,7 @@ def pick_sources(
                 score += 2.0
             elif folded and folded in text:
                 score += 1.0
-        if entry.get("category") == "legislation":
+        if entry.get("always"):
             score += 6.0
         scored.append((score, entry))
     scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -708,7 +1098,8 @@ def domain_names() -> Dict[str, Dict[str, str]]:
     """Mapping ``domain -> {ar, fr, en}`` used to label a downloaded page."""
     mapping: Dict[str, Dict[str, str]] = {}
     for entry in SOURCES:
-        mapping[str(entry["domain"]).lower()] = dict(entry.get("names") or {})
+        for domain in _entry_domains(entry):
+            mapping[domain] = dict(entry.get("names") or {})
     return mapping
 
 

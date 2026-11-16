@@ -35,6 +35,7 @@ import httpx
 from app.agent import jurisdiction as jur
 from app.agent import legal_refs
 from app.agent import member_sources
+from app.agent import sources as source_catalog
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
 from app.agent.providers import ProviderConfig, resolve_provider
 from app.agent.speech import plain_speech
@@ -203,9 +204,20 @@ def _keyword_hit(normalised_text: str, token_set: set, keyword: str) -> int:
     if any(variant in token_set for variant in variants):
         return 4
     # Long keywords may appear glued to a prefix/suffix (e.g. Arabic attached
-    # conjunctions); a substring hit is weaker but still relevant.
-    if len(key) >= 5 and any(variant in normalised_text for variant in variants):
-        return 2
+    # conjunctions); a substring hit is weaker but still relevant. In Latin
+    # script a substring must not sit inside another word: "traite" inside
+    # "retraite" is a different concept, not a match.
+    if len(key) >= 5:
+        if ARABIC_RE.search(key):
+            if any(variant in normalised_text for variant in variants):
+                return 2
+        elif any(
+            re.search(
+                rf"(?<![^\W_]){re.escape(variant)}(?![^\W_])", normalised_text
+            )
+            for variant in variants
+        ):
+            return 2
     # Latin stemming for common inflections: evict/eviction, licencié/licenciement.
     if len(key) >= 5 and LATIN_RE.search(key):
         for token in token_set:
@@ -1415,10 +1427,26 @@ async def _web_lookup_many(
         return cached[:limit]
     if time.monotonic() < _web_offline_until:
         return keep(_cached_web_sources(query, lang, allow_stale=True))[:limit]
+    # Beyond the generic engine, ask the curated Algerian sites that fit the
+    # question. Without this, a question about CNAS or the family code only
+    # reached whatever the search engine happened to rank first.
+    curated_queries: List[Tuple[str, Dict[str, Any]]] = []
+    if algerian:
+        base_question = _web_query(question, None)
+        for entry in source_catalog.pick_sources(base_question, lang, limit=8):
+            if entry.get("always"):
+                continue
+            curated_queries.append(
+                (f"site:{entry['domain']} {base_question}"[:200], entry)
+            )
+            if len(curated_queries) >= 2:
+                break
     tasks = {
         asyncio.create_task(_ddg_sources(query, limit)),
         asyncio.create_task(_wiki_source(query, lang)),
     }
+    for curated_query, _entry in curated_queries:
+        tasks.add(asyncio.create_task(_ddg_sources(curated_query, 2)))
     done, pending = await asyncio.wait(tasks, timeout=timeout)
     for task in pending:
         task.cancel()
@@ -1441,9 +1469,23 @@ async def _web_lookup_many(
         if not key or key in seen:
             continue
         seen.add(key)
+        entry = source_catalog.source_for_url(str(item.get("url") or ""))
+        if entry:
+            item = dict(item)
+            item["source"] = source_catalog.name_for(entry, lang)
         unique.append(item)
-        if len(unique) >= limit:
-            break
+
+    def rank(item: Dict[str, str]) -> int:
+        entry = source_catalog.source_for_url(str(item.get("url") or ""))
+        if entry is None:
+            return 2
+        return 0 if entry.get("official") else 1
+
+    if algerian:
+        # An official Algerian site outranks a random search hit; the engine
+        # order is kept inside each group.
+        unique.sort(key=rank)
+    unique = unique[:limit]
     if unique:
         _store_web_sources(query, lang, unique)
         return unique
