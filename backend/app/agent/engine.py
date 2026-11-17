@@ -987,6 +987,23 @@ def local_answer(question: str, language: Optional[str] = None) -> Dict[str, Any
     return result
 
 
+def _preferred_corpus_keys(text: str) -> List[str]:
+    """Map a matching orientation topic to the law that actually governs it."""
+    keys: List[str] = []
+    for entry, _score in rank_entries(text)[:3]:
+        source = str(entry.get("source") or "")
+        try:
+            code = legal_refs._code_for_text(source)
+        except Exception:
+            code = None
+        if not code:
+            continue
+        key = legal_refs.corpus_slug_for_key(code["key"])
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
 # ---------------------------------------------------------------------------
 # Conversation helpers: small talk, follow-up context and general knowledge
 # ---------------------------------------------------------------------------
@@ -2741,9 +2758,32 @@ async def _answer_question(
             base["answer"] = f"{notice}\n\n{body}".strip()
         return base
 
+    # Full-corpus retrieval runs for every grounded Algerian question, not only
+    # when no curated topic matched.  A topic or a procedure guide is useful
+    # orientation, but the bundled article text is the authority and must be
+    # allowed to win even when either was recognised.
+    search_text = member_sources.question_text(merged if followup else asked) or (
+        merged if followup else asked
+    )
+    corpus_hits: List[Dict[str, Any]] = []
+    if curated and not provided_sources and not statute:
+        try:
+            corpus_hits = corpus_search.search(
+                search_text,
+                lang,
+                limit=6,
+                preferred_keys=_preferred_corpus_keys(merged),
+            )
+        except Exception:
+            corpus_hits = []
+    corpus_answerable = bool(
+        corpus_hits and float(corpus_hits[0].get("score") or 0) >= 4
+    )
+
     # Deterministic legal tools, answered from grounded data:
     # check every citation in a pasted judgment/contract, and provide fill-in
     # templates or step-by-step procedures whose clauses carry real legal bases.
+    guide: Optional[Dict[str, Any]] = None
     if curated and not provided_sources:
         verification = await citations.verify(asked, lang, fast=fast)
         if verification and (verification["count"] >= 2 or verification["explicit"]):
@@ -2770,7 +2810,11 @@ async def _answer_question(
             return _decorate(base)
 
         guide = guides.match(asked, lang)
-        if guide:
+        # A request for a document/template is an explicit tool call.  A
+        # procedural guide is orientation and must not hide the actual law.
+        if guide and (
+            not corpus_answerable or guide.get("kind") == "template"
+        ):
             base = guides.compose(guide, lang)
             base["question"] = asked
             base["followup"] = followup
@@ -2819,49 +2863,76 @@ async def _answer_question(
                 _apply_llm(base, enhanced, deep)
         return _decorate(base)
 
-    # Full-corpus retrieval.  When no curated topic or exact citation matches,
-    # search all 36 bundled laws for the real provisions rather than falling
-    # through to generic web snippets.  This is the article-level capability
-    # that makes an ordinary-language legal question answerable from the law.
-    search_text = member_sources.question_text(merged if followup else asked) or (
-        merged if followup else asked
-    )
-    corpus_hits: List[Dict[str, Any]] = []
-    if curated and not provided_sources and not statute:
-        try:
-            corpus_hits = corpus_search.search(search_text, lang, limit=6)
-        except Exception:
-            corpus_hits = []
+    # Actions are commands (schedule, navigate); keep their dedicated card.
+    if corpus_answerable and not result["actions"]:
+        base = corpus_search.compose(corpus_hits, lang, limit=4)
+        if result["topics"] and str(result.get("answer") or "").strip():
+            # Keep the short orientation the member already recognises (for
+            # example the CNAS route for a pension question), but lead with the
+            # real statutory articles underneath it.
+            heading = {
+                "ar": "توجيه عام",
+                "fr": "Orientation générale",
+                "en": "General orientation",
+            }[lang]
+            orientation = str(result["answer"]).strip()
+            base["answer"] = (
+                f"**{heading}**\n\n{orientation}\n\n---\n\n"
+                f"{str(base.get('answer') or '').strip()}"
+            )
+            base["understanding"] = result.get("understanding") or base.get(
+                "understanding", ""
+            )
+            base["topics"] = list(
+                dict.fromkeys(
+                    list(result.get("topics") or []) + list(base.get("topics") or [])
+                )
+            )
+            base["citations"] = _merge_citations(
+                result.get("citations") or [], base.get("citations") or []
+            )
+        if guide:
+            procedure = guides.compose(guide, lang)
+            heading = {
+                "ar": "الإجراءات",
+                "fr": "Procédure",
+                "en": "Procedure",
+            }[lang]
+            base["answer"] = (
+                f"**{heading}**\n\n{str(procedure.get('answer') or '').strip()}\n\n---\n\n"
+                f"{str(base.get('answer') or '').strip()}"
+            )
+            base["guide"] = guide
+            base["citations"] = _merge_citations(
+                procedure.get("citations") or [], base.get("citations") or []
+            )
+        base["question"] = asked
+        base["followup"] = followup
+        base["language"] = lang
+        base["mode"] = "complex" if deep else "normal"
+        if turns:
+            base["history_length"] = len(turns)
+        if _llm_ready(agent):
+            enhanced = await _ask_llm(
+                asked,
+                lang,
+                [],
+                turns,
+                "complex" if deep else "normal",
+                None,
+                merged if followup else None,
+                on_token,
+                agent=agent,
+                jurisdiction=jurisdiction,
+                authority=[
+                    corpus_search.as_found(hit, lang) for hit in corpus_hits[:4]
+                ],
+            )
+            if enhanced:
+                _apply_llm(base, enhanced, deep)
+        return _decorate(base)
 
     if not result["topics"] and not result["actions"]:
-        if corpus_hits and float(corpus_hits[0].get("score") or 0) >= 4:
-            base = corpus_search.compose(corpus_hits, lang, limit=4)
-            base["question"] = asked
-            base["followup"] = followup
-            base["language"] = lang
-            base["mode"] = "complex" if deep else "normal"
-            if turns:
-                base["history_length"] = len(turns)
-            if _llm_ready(agent):
-                enhanced = await _ask_llm(
-                    asked,
-                    lang,
-                    [],
-                    turns,
-                    "complex" if deep else "normal",
-                    None,
-                    merged if followup else None,
-                    on_token,
-                    agent=agent,
-                    jurisdiction=jurisdiction,
-                    authority=[
-                        corpus_search.as_found(hit, lang) for hit in corpus_hits[:4]
-                    ],
-                )
-                if enhanced:
-                    _apply_llm(base, enhanced, deep)
-            return _decorate(base)
-
         if not followup and not provided_sources:
             greeting = _small_talk(asked, lang)
             if greeting:

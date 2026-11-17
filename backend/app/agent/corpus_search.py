@@ -108,20 +108,99 @@ _SYNONYMS = {
     "court": ("tribunal", "tribunaux", "محكمة", "جلسة"),
     "contract": ("contrat", "contrats", "convention", "عقد"),
     "property": ("propriete", "propriete", "bien", "عقار", "ملكية"),
-    "building": ("batiment", "construire", "construction", "permis", "بناء"),
-    "permit": ("permis", "autorisation", "رخصة"),
+    "building": ("batiment", "construire", "construction", "permis", "بناء", "urbanisme"),
+    "construction": ("batiment", "construire", "بناء", "urbanisme"),
+    "permit": ("permis", "autorisation", "رخصة", "agrement"),
+    # Employment and dismissal.  English questions otherwise miss the French
+    # statutory vocabulary completely and fall back to a generic topic summary.
+    "dismissal": ("licenciement", "licencie", "renvoi", "rupture", "preavis", "تسريح", "طرد"),
+    "dismissed": ("licenciement", "licencie", "renvoi", "rupture", "preavis", "تسريح", "طرد"),
+    "fired": ("licenciement", "licencie", "renvoi", "rupture", "preavis", "طرد"),
+    "termination": ("rupture", "licenciement", "cessation", "fin"),
+    "notice": ("preavis", "delai", "دون إشعار", "إشعار"),
+    "period": ("delai", "duree", "preavis"),
     "employment": ("travail", "employe", "عمل"),
     "worker": ("travailleur", "employe", "عامل"),
+    "employee": ("employe", "salarye", "عامل", "موظف"),
+    "salary": ("salaire", "paye", "راتب", "أجر"),
     "secteur": ("sectoriel", "sectoriels", "قطاع", "قطاعي", "البرامج", "programme"),
     "sectoriel": ("secteur", "secteurs", "قطاع", "قطاعي"),
     "projet": ("projets", "programme", "مشاريع", "مشروع", "project"),
     "etat": ("دولة", "gouvernement", "حكومة", "state"),
     "state": ("etat", "دولة", "gouvernement", "حكومة"),
-    "mariage": ("زواج", "عقد", "conjug"),
+    # Family, property and commercial topics.
+    "marriage": ("mariage", "زواج", "عقد الزواج", "conjoint", "epoux"),
+    "mariage": ("زواج", "عقد الزواج", "conjoint", "epoux"),
+    "divorce": ("طلاق", " khul", "conjoint", "epoux"),
+    "inheritance": ("succession", "heritage", "testament", "ميراث", "تركة"),
+    "succession": ("heritage", "testament", "ميراث", "تركة"),
+    "heir": ("heritier", "heritiers", "ورثة", "ميراث"),
+    "will": ("testament", "وصية"),
+    "tenant": ("locataire", "preneur", "مستأجر"),
+    "landlord": ("bailleur", "proprietaire", "مالك"),
+    "lease": ("bail", "location", "إيجار", "كراء"),
+    "rent": ("loyer", "bail", "location", "إيجار"),
+    "company": ("societe", "societes", "entreprise", "commercant", "registre du commerce", "شركة"),
+    "companies": ("societe", "societes", "entreprise", "commercant", "registre du commerce", "شركة"),
+    "register": ("registre", "immatriculation", "inscription", "سجل"),
+    "registration": ("registre", "immatriculation", "inscription", "سجل"),
+    "cheque": ("cheque", "sans provision", "شيك", "بدون رصيد"),
+    "bounced": ("sans provision", "impaye", "بدون رصيد"),
+    # Procedure, finance and other corpus domains.
+    "criminal": ("penal", "جزائي", "جنائي"),
+    "complaint": ("plainte", "شكوى", "دعوى جزائية"),
+    "lawsuit": ("action", "instance", "proces", "دعوى"),
+    "tax": ("impot", "impots", "taxe", "fiscal", "declaration", "ضريبة"),
+    "nationality": ("nationalite", "جنسية"),
+    "trademark": ("marque", "marque de fabrique", "علامة تجارية"),
+    "patent": ("brevet", "براءة اختراع"),
+    "environment": ("environnement", "بيئة"),
     "travail": ("عمل", "licenciement", "employe", "salary"),
     "licenciement": ("travail", "عمل", "preavis", "employe"),
     "impot": ("ضرائب", "taxe", "tax"),
 }
+
+# A translated multi-word concept is more precise than any one of its words.
+# "building permit" must not be answered by a driving-permit article merely
+# because both contain the word "permis".
+_PHRASE_TARGETS = {
+    "building permit": ("permis de construire", "رخصة البناء"),
+    "construction permit": ("permis de construire", "رخصة البناء"),
+    "permis de construire": ("permis de construire", "رخصة البناء"),
+    "driving permit": ("permis de conduire", "رخصة السياقة"),
+    "hunting permit": ("permis de chasse",),
+    "notice period": ("preavis", "دلة الإشعار"),
+    "dismissal notice": ("preavis",),
+    "company registration": ("registre du commerce", "immatriculation"),
+    "register a company": ("registre du commerce", "immatriculation"),
+    "bounced cheque": ("cheque sans provision", "sans provision"),
+    "criminal complaint": ("plainte", "tribunal"),
+    "tax declaration": ("declaration", "impot"),
+}
+
+# Competing phrases that share a generic word with the question.  They are
+# penalised so a road-code article cannot outrank the planning law just because
+# it repeats "permis".
+_PHRASE_PENALTIES = {
+    "building permit": ("permis de conduire", "permis de chasse"),
+    "construction permit": ("permis de conduire", "permis de chasse"),
+    "permis de construire": ("permis de conduire", "permis de chasse"),
+}
+
+# Topic hints keep a natural-language question inside the instrument that
+# actually governs it.  They are extra evidence, not a hard filter unless a
+# preferred hit exists.
+_TOPIC_LAW_HINTS = (
+    (("building permit", "construction permit", "permis de construire", "urbanisme", "construire", "construction"), "loi-90-29"),
+    (("marriage", "mariage", "زواج", "fiance", "fiancailles"), "loi-84-11"),
+    (("dismissal", "licenciement", "dismissed", "fired", "preavis", "notice period"), "loi-90-11"),
+    (("register a company", "company registration", "registre du commerce", "societe", "company"), "ordonnance-75-59"),
+    (("tenant", "landlord", "lease", "locataire", "bailleur", "loyer"), "ordonnance-75-58"),
+    (("criminal complaint", "plainte penale", "procedure penale"), "loi-25-14"),
+    (("nationality", "nationalite", "جنسية"), "ordonnance-70-86"),
+    (("trademark", "marque de fabrique", "brevet", "علامة تجارية"), "ordonnance-75-59"),
+    (("tax declaration", "declaration fiscale", "impot"), "ordonnance-76-101"),
+)
 
 
 def instrument_tokens(value: str) -> List[str]:
@@ -149,6 +228,30 @@ def tokenize(value: str, expand: bool = False) -> List[str]:
                 tokens.append(stem(related))
     tokens.extend(instrument_tokens(value))
     return list(dict.fromkeys(tokens))
+
+
+def _phrase_context(question: str) -> Tuple[List[str], List[str], List[str]]:
+    """Translate multi-word legal concepts into evidence for ranking.
+
+    Returns the canonical phrases to reward, the competing phrases to
+    penalise, and the corpus law keys suggested by the question's topic.
+    """
+    folded = fold(question)
+    targets: List[str] = []
+    penalties: List[str] = []
+    preferred: List[str] = []
+    for phrase, phrases in _PHRASE_TARGETS.items():
+        if phrase in folded:
+            targets.extend(phrases)
+            penalties.extend(_PHRASE_PENALTIES.get(phrase, ()))
+    for phrases, key in _TOPIC_LAW_HINTS:
+        if any(phrase in folded for phrase in phrases):
+            preferred.append(key)
+    return (
+        list(dict.fromkeys(targets)),
+        list(dict.fromkeys(penalties)),
+        list(dict.fromkeys(preferred)),
+    )
 
 
 def build_index() -> Dict[str, Any]:
@@ -226,7 +329,12 @@ def get_index() -> Dict[str, Any]:
     return _index_cache
 
 
-def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, Any]]:
+def search(
+    question: str,
+    lang: str = "en",
+    limit: int = 6,
+    preferred_keys: Optional[Sequence[str]] = None,
+) -> List[Dict[str, Any]]:
     """Return the most relevant articles for a natural-language question."""
     index = get_index()
     articles = index.get("articles") or []
@@ -239,7 +347,7 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
         return []
     folded_question = fold(question)
     total = len(articles)
-    preferred = "ar" if lang == "ar" else "fr"
+    preferred_lang = "ar" if lang == "ar" else "fr"
     all_tokens = list(postings.keys())
 
     # "Loi 84-11", "code de commerce", "ordonnance 75-58"… name the instrument
@@ -252,6 +360,14 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
             named_key = legal_refs.corpus_slug_for_key(code["key"]) or ""
     except Exception:
         named_key = ""
+
+    phrase_targets, phrase_penalties, hinted_keys = _phrase_context(question)
+    law_keys = list(
+        dict.fromkeys(
+            [named_key] if named_key else list(preferred_keys or []) + hinted_keys
+        )
+    )
+    law_keys = [key for key in law_keys if key]
 
     # Each core word is a *concept*: its stem, its cross-language synonyms and,
     # for misspellings, the closest indexed token.  An article only has to
@@ -286,14 +402,18 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
     if not scores:
         return []
 
-    minimum = 1 if named_key or len(core) < 3 else 2
+    minimum = 1 if law_keys or len(core) < 3 else 2
     results: List[Tuple[float, int]] = []
     for article_id, score in scores.items():
         if concepts[article_id] < minimum:
             continue
         article = articles[article_id]
-        heading_tokens = set(tokenize(article.get("heading", "")))
-        article_tokens = set(tokenize(str(article.get("text", "")))) | heading_tokens
+        heading = str(article.get("heading") or "")
+        text = str(article.get("text") or "")
+        heading_folded = fold(heading)
+        article_folded = f"{heading_folded} {fold(text)}"
+        heading_tokens = set(tokenize(heading))
+        article_tokens = set(tokenize(text)) | heading_tokens
         # A match made only through a synonym (wali -> wilaya, power ->
         # pouvoirs) is too weak on its own. Require the article itself to carry
         # at least one of the member's actual concepts.
@@ -304,9 +424,9 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
         )
         if not direct and not named_key:
             continue
-        if not named_key and len(core) >= 3 and direct < 2:
+        if not named_key and not law_keys and len(core) >= 3 and direct < 2:
             continue
-        lead_tokens = set(tokenize(str(article.get("text", ""))[:220]))
+        lead_tokens = set(tokenize(text[:220]))
         for group in concept_groups.values():
             if any(token in heading_tokens for token in group):
                 score += 2.5
@@ -315,9 +435,19 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
         law_terms = [term for term in article["law"].split() if len(term) > 4]
         if any(term in folded_question for term in law_terms[:12]):
             score += 2.5
-        if named_key and article["key"] == named_key:
-            score += 4.0
-        score *= 1.25 if article["lang"] == preferred else 0.85
+        # Exact multi-word concepts beat a shared generic word.  A planning-law
+        # article saying "permis de construire" must outrank a road-code article
+        # about "permis de conduire".
+        phrase_hits = [term for term in phrase_targets if term in article_folded]
+        if phrase_hits:
+            score += 9.0 * len(phrase_hits)
+            if any(term in heading_folded for term in phrase_hits):
+                score += 3.0
+        if any(term in article_folded for term in phrase_penalties):
+            score -= 8.0
+        if article["key"] in law_keys:
+            score += 6.0
+        score *= 1.25 if article["lang"] == preferred_lang else 0.85
         score /= 1.0 + 0.45 * math.log(1.0 + len(article["text"]) / 500.0)
         results.append((score, article_id))
 
@@ -326,6 +456,12 @@ def search(question: str, lang: str = "en", limit: int = 6) -> List[Dict[str, An
         named = [item for item in results if articles[item[1]]["key"] == named_key]
         if named:
             results = named
+    elif law_keys:
+        preferred_hits = [
+            item for item in results if articles[item[1]]["key"] in law_keys
+        ]
+        if preferred_hits:
+            results = preferred_hits
     if results:
         # Drop weak tail matches: an answer about the wali must not drag in
         # unrelated customs or criminal-procedure articles.
@@ -406,6 +542,19 @@ _EN_SENTENCES = {
 
 # Common legal phrases are translated as units before the word-level fallback.
 _EN_PHRASES = (
+    (r"\bpermis de construire\b", "building permit"),
+    (r"\bdroit de construire\b", "right to build"),
+    (r"\bmaitre d'ouvrage\b", "project owner"),
+    (r"\bassemblee populaire communale\b", "municipal popular assembly"),
+    (r"\bcertificat de conformite\b", "compliance certificate"),
+    (r"\bconventions collectives\b", "collective agreements"),
+    (r"\brelation de travail\b", "employment relationship"),
+    (r"\bperiode d'essai\b", "probationary period"),
+    (r"\bsans indemnite ni preavis\b", "without compensation or notice"),
+    (r"\bvoie reglementaire\b", "regulations"),
+    (r"\bdurant la\b", "during the"),
+    (r"\bpeut etre\b", "may be"),
+    (r"\bl'une ou l'autre\b", "either of the"),
     (r"\bveille a la conservation\b", "ensures the preservation of"),
     (r"\bveille a l'execution\b", "ensures the implementation of"),
     (r"\bveille au respect\b", "ensures compliance with"),
@@ -448,7 +597,136 @@ _FR_EN_WORDS = {
     "marchandises": "goods", "valeur": "value", "dinars": "dinars",
     "ministeres": "ministries", "conformement": "in accordance with",
     "dispositions": "provisions", "article": "article", "articles": "articles",
+    # Everyday statutory vocabulary needed for readable English leads.
+    "durant": "during", "periode": "period", "periodes": "periods", "essai": "probation",
+    "resiliee": "terminated", "resilie": "terminated", "moment": "time",
+    "l": "the", "une": "one", "ou": "or", "parties": "parties",
+    "indemnite": "compensation", "indemnites": "compensation", "ni": "nor",
+    "demission": "resignation", "droit": "right", "droits": "rights",
+    "reconnu": "recognised", "reconnue": "recognised", "travailleur": "worker",
+    "travailleurs": "workers", "manifestation": "expression", "manifeste": "expresses",
+    "volonte": "intention", "rompre": "end", "organisme": "employer body",
+    "employeur": "employer", "presente": "submits", "ecrit": "writing",
+    "quitte": "leaves", "poste": "position", "apres": "after",
+    "conventions": "agreements", "collectives": "collective", "fixees": "set",
+    "fixe": "sets", "notamment": "in particular", "elements": "matters",
+    "ci": "here", "apres": "after", "avant": "before",
+    "proprietaire": "owner", "maitre": "master", "ouvrage": "works",
+    "signaler": "report", "assemblee": "assembly", "populaire": "popular",
+    "communale": "municipal", "achevement": "completion", "acheve": "completed",
+    "delivrance": "issuance", "delivre": "issued", "certificat": "certificate",
+    "conformite": "compliance", "soumises": "subject", "soumis": "subject",
+    "constructions": "buildings", "couvertes": "covered", "secret": "secrecy",
+    "defense": "defence", "nationale": "national", "lesquelles": "for which",
+    "veiller": "ensure", "leur": "their", "legislatives": "legislative",
+    "reglementaires": "regulatory", "matiere": "matters", "urbanisme": "planning",
+    "exige": "required", "exigee": "required", "edification": "erection",
+    "nouvelles": "new", "nouveaux": "new", "quel": "whatever", "soit": "be",
+    "usage": "use", "extension": "extension", "existantes": "existing",
+    "modification": "modification", "touchant": "affecting", "gros": "structural",
+    "oeuvres": "works", "facades": "facades", "donnant": "facing",
+    "espace": "space", "realisation": "construction", "mur": "wall",
+    "soutenement": "retaining", "cloture": "fence", "dur": "solid",
+    "instruit": "processed", "formes": "forms", "conditions": "conditions",
+    "delais": "time limits", "determines": "determined", "determinees": "determined",
+    "voie": "way", "presente": "this", "strict": "strict", "respect": "compliance",
+    "utilisation": "use", "sol": "land", "lotir": "subdivide", "demolir": "demolish",
+    "succession": "succession", "heritage": "estate", "testament": "will",
+    "heritier": "heir", "heritiers": "heirs", "mariage": "marriage",
+    "conjoint": "spouse", "conjoints": "spouses", "epoux": "spouses",
+    "fianceilles": "engagement", "divorce": "divorce", "garde": "custody",
+    "enfant": "child", "enfants": "children", "pension": "maintenance",
+    "bail": "lease", "locataire": "tenant", "bailleur": "landlord", "loyer": "rent",
+    "societe": "company", "societes": "companies", "commerce": "commerce",
+    "registre": "register", "immatriculation": "registration", "inscription": "registration",
+    "cheque": "cheque", "provision": "funds", "impaye": "dishonoured",
+    "penal": "criminal", "penale": "criminal", "plainte": "complaint",
+    "tribunal": "court", "tribunaux": "courts", "juridiction": "court",
+    "impot": "tax", "impots": "taxes", "taxe": "tax", "fiscal": "tax",
+    "declaration": "declaration", "nationalite": "nationality",
+    "etranger": "foreign", "etrangere": "foreign", "marque": "trade mark",
+    "brevet": "patent", "environnement": "environment", "protection": "protection",
+    "sante": "health", "securite": "security", "travail": "work",
 }
+
+
+# Clean English descriptions grounded in the phrases actually present in the
+# article.  A word-for-word translation of statutory French reads badly and can
+# change the meaning; these key-point leads stay in English and point straight
+# to the source wording quoted underneath.
+_EN_GLOSSARY = (
+    ("wali", "the wali"),
+    ("wilaya", "wilaya administration"),
+    ("projets sectoriels", "sectoral projects"),
+    ("representant de l'etat", "State representation"),
+    ("pouvoirs du wali", "the wali's powers"),
+    ("permis de construire", "building permits"),
+    ("droit de construire", "the right to build"),
+    ("certificat de conformite", "compliance certificates"),
+    ("assemblee populaire communale", "the municipal popular assembly"),
+    ("urbanisme", "town planning"),
+    ("relation de travail", "the employment relationship"),
+    ("periode d'essai", "the probationary period"),
+    ("preavis", "notice periods"),
+    ("indemnite", "compensation"),
+    ("licenciement", "dismissal"),
+    ("demission", "resignation"),
+    ("conventions collectives", "collective agreements"),
+    ("mariage", "marriage"),
+    ("fianceilles", "engagement"),
+    ("divorce", "divorce"),
+    ("garde des enfants", "child custody"),
+    ("succession", "succession"),
+    ("testament", "wills"),
+    ("heritier", "heirs"),
+    ("bail", "leases"),
+    ("locataire", "tenants"),
+    ("bailleur", "landlords"),
+    ("loyer", "rent"),
+    ("societe", "companies"),
+    ("registre du commerce", "the commercial register"),
+    ("immatriculation", "registration"),
+    ("cheque", "cheques"),
+    ("sans provision", "cheques without sufficient funds"),
+    ("plainte", "criminal complaints"),
+    ("tribunal", "courts"),
+    ("procedure civile", "civil procedure"),
+    ("procedure penale", "criminal procedure"),
+    ("impot", "taxation"),
+    ("declaration", "declarations"),
+    ("nationalite", "nationality"),
+    ("marque", "trade marks"),
+    ("brevet", "patents"),
+    ("environnement", "environmental protection"),
+    ("sante", "public health"),
+    ("securite", "safety"),
+    ("transport", "transport"),
+    ("circulation", "road traffic"),
+    ("douanes", "customs"),
+    ("impots directs", "direct taxes"),
+    ("chiffre d'affaires", "turnover tax"),
+    ("marches publics", "public procurement"),
+    ("investissement", "investment"),
+    ("electoral", "electoral matters"),
+)
+
+
+def _english_points(text: str, label: str, number: str) -> str:
+    folded = fold(text)
+    points: List[str] = []
+    for phrase, english in _EN_GLOSSARY:
+        if phrase in folded and english not in points:
+            points.append(english)
+    if points:
+        lead = ", ".join(points[:6])
+        return (
+            f"{label}, Article {number} concerns {lead}. "
+            "The official source-language wording is reproduced below."
+        )
+    return (
+        f"{label}, Article {number} sets out an applicable rule of Algerian law. "
+        "The official source-language wording is reproduced below."
+    )
 
 
 def _translate_words(text: str) -> str:
@@ -472,20 +750,11 @@ def _english_summary(text: str, label: str, number: str) -> str:
         normalized = fold(sentence)
         if normalized in _EN_SENTENCES:
             rendered.append(_EN_SENTENCES[normalized])
-            continue
-        pieces: List[str] = []
-        cursor = 0
-        for pattern, replacement in _EN_PHRASES:
-            for match in re.finditer(pattern, normalized):
-                if match.start() < cursor:
-                    continue
-                pieces.append(_translate_words(normalized[cursor:match.start()]))
-                pieces.append(replacement)
-                cursor = match.end()
-        pieces.append(_translate_words(normalized[cursor:]))
-        translated = " ".join(part for part in pieces if part).strip()
-        if translated:
-            rendered.append(translated[:1].upper() + translated[1:])
+    if not rendered:
+        # Never expose a half-translated statutory sentence as if it were the
+        # answer.  A grounded English key-point lead plus the verbatim official
+        # wording below is clearer and safer.
+        return _english_points(body, label, number)
     summary = " ".join(rendered)
     if len(summary) > 800:
         summary = summary[:800].rsplit(" ", 1)[0] + " …"
