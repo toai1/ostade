@@ -15,6 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.engine import answer_question, analyze_document, extract_document
+from app.agent import citations as citation_engine
+from app.agent import guides as guide_catalog
 from app.agent import jurisdiction as jur
 from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
@@ -85,6 +87,11 @@ class ResearchPayload(BaseModel):
     question: str = Field(..., min_length=3, max_length=MAX_MESSAGE_CHARS)
     language: Optional[str] = None
     country: Optional[str] = None
+
+
+class CitationsPayload(BaseModel):
+    text: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
+    language: Optional[str] = None
 
 
 class AnalyzePayload(BaseModel):
@@ -270,6 +277,9 @@ async def agent_info(
             "text_to_speech",
             "conversation_memory",
             "deep_research",
+            "citation_verification",
+            "document_templates",
+            "procedure_guides",
             "local_reasoning",
             "bring_your_own_key",
         ],
@@ -311,6 +321,98 @@ async def agent_sources(
         "official": sum(1 for item in items if item.get("official")),
         "sources": items,
         "joradp": JORADP,
+    }
+
+
+def _catalog_lang(lang: str = "") -> str:
+    code = (lang or "").strip().lower()[:2]
+    return code if code in ("ar", "fr", "en") else "fr"
+
+
+@router.post("/verify-citations")
+async def verify_citations(
+    payload: CitationsPayload,
+    current_user: User = Depends(get_current_user),
+):
+    """Check each statutory reference in a pasted judgment or contract.
+
+    Articles that cannot be matched to a bundled legal text are reported as
+    unverified; their existence is never denied.
+    """
+    lang = _catalog_lang(payload.language or "")
+    report = await citation_engine.verify(payload.text, lang)
+    if not report:
+        return {
+            "language": lang,
+            "count": 0,
+            "items": [],
+            "answer": "",
+            "engine": "citations",
+        }
+    result = dict(report)
+    result.update(citation_engine.compose(report, lang))
+    result["language"] = lang
+    return result
+
+
+@router.get("/templates")
+async def agent_templates(
+    lang: str = "",
+    current_user: User = Depends(get_current_user),
+):
+    """Fill-in legal documents whose clauses carry a verified legal basis."""
+    code = _catalog_lang(lang)
+    items = [item for item in guide_catalog.catalog(code) if item["kind"] == "template"]
+    return {"count": len(items), "language": code, "templates": items}
+
+
+@router.get("/procedures")
+async def agent_procedures(
+    lang: str = "",
+    current_user: User = Depends(get_current_user),
+):
+    """Step-by-step administrative procedures with their governing instrument."""
+    code = _catalog_lang(lang)
+    items = [item for item in guide_catalog.catalog(code) if item["kind"] == "procedure"]
+    return {"count": len(items), "language": code, "procedures": items}
+
+
+@router.get("/tools")
+async def agent_tools(current_user: User = Depends(get_current_user)):
+    """Machine-readable catalogue of Ostade's grounded legal tools.
+
+    External agents can use this to discover the same operations exposed to the
+    assistant: exact-article lookup, citation checking, templates and procedures.
+    """
+    return {
+        "name": "Ostade legal tools",
+        "version": "1.0",
+        "tools": [
+            {
+                "name": "verify_citations",
+                "description": "Check each article citation in a text against bundled Algerian legal texts and report in force / amended / repealed / unverified.",
+                "endpoint": "POST /api/agent/verify-citations",
+                "input": {"text": "string", "language": "ar|fr|en"},
+            },
+            {
+                "name": "get_templates",
+                "description": "List fill-in legal templates with verified article bases.",
+                "endpoint": "GET /api/agent/templates",
+                "input": {"language": "ar|fr|en"},
+            },
+            {
+                "name": "get_procedures",
+                "description": "List guided administrative procedures with their governing instrument.",
+                "endpoint": "GET /api/agent/procedures",
+                "input": {"language": "ar|fr|en"},
+            },
+            {
+                "name": "get_sources",
+                "description": "List the curated Algerian legal sources used for research.",
+                "endpoint": "GET /api/agent/sources",
+                "input": {"language": "ar|fr|en"},
+            },
+        ],
     }
 
 

@@ -32,6 +32,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from app.agent import citations
+from app.agent import guides
 from app.agent import jurisdiction as jur
 from app.agent import legal_refs
 from app.agent import member_sources
@@ -2733,6 +2735,45 @@ async def _answer_question(
             body = str(base.get("answer") or "").strip()
             base["answer"] = f"{notice}\n\n{body}".strip()
         return base
+
+    # Kanonix-style tools, answered deterministically from grounded data:
+    # check every citation in a pasted judgment/contract, and provide fill-in
+    # templates or step-by-step procedures whose clauses carry real legal bases.
+    if curated and not provided_sources:
+        verification = await citations.verify(asked, lang, fast=fast)
+        if verification and (verification["count"] >= 2 or verification["explicit"]):
+            base = citations.compose(verification, lang)
+            base["question"] = asked
+            base["followup"] = followup
+            base["language"] = lang
+            base["mode"] = "complex" if deep else "normal"
+            if deep:
+                points = citations.key_points(verification, lang)
+                if points:
+                    heading = {
+                        "fr": "Points clés",
+                        "en": "Key points",
+                        "ar": "النقاط الرئيسية",
+                    }[lang]
+                    base["answer"] = (
+                        str(base["answer"]).rstrip()
+                        + f"\n\n**{heading}**\n\n"
+                        + "\n".join(f"- {point}" for point in points)
+                    )
+            if turns:
+                base["history_length"] = len(turns)
+            return _decorate(base)
+
+        guide = guides.match(asked, lang)
+        if guide:
+            base = guides.compose(guide, lang)
+            base["question"] = asked
+            base["followup"] = followup
+            base["language"] = lang
+            base["mode"] = "complex" if deep else "normal"
+            if turns:
+                base["history_length"] = len(turns)
+            return _decorate(base)
 
     if statute:
         base = legal_refs.compose(statute, lang)
