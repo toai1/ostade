@@ -741,4 +741,49 @@ ENTRIES = [
         "source": "Réglementation sur l'aide juridictionnelle et conventions d'honoraires",
         "source_ar": "التنظيم المتعلق بالمساعدة القضائية واتفاقيات الأتعاب",
     },
+    {
+        "id": "wali_state_representation",
+        "domains": ["administration", "decentralisation", "wilaya", "public finance"],
+        "titles": {
+            "ar": "تمثيل الدولة في الولاية والبرامج القطاعية",
+            "fr": "Représentation de l'État dans la wilaya et projets sectoriels",
+            "en": "State representation in the wilaya and sectoral projects",
+        },
+        "summaries": {
+            "ar": "بموجب المادة 110 من القانون 12-07 المتعلق بالولاية، «الوالي ممثل الدولة في الولاية، وهو مندوب الحكومة». وتنص المادة 111 على أنه «يُحيي وينسّق ويراقب نشاط المصالح اللامركزية للدولة المعنية بقطاعات النشاط المختلفة في الولاية»، باستثناء: العمل التربوي والتنظيم في التعليم والتكوين والتعليم العالي والبحث العلمي؛ إرساء الضرائب وتحصيلها؛ الرقابة المالية؛ إدارة الجمارك؛ مفتشية العمل؛ مفتشية الوظيفة العمومية؛ والمصالح التي يتجاوز نشاطها، بطبيعتها أو بدورها، إقليم الولاية. ويُحدَّد كيفية تطبيق هذه المادة تنظيميًا. وبموجب المادة 121، الوالي هو الآمر بالصرف على ميزانية تجهيز الدولة المدرجة في تقديراته لصالح تنمية الولاية.",
+            "fr": "L'article 110 de la loi n° 12-07 relative à la wilaya dispose : « Le wali est le représentant de l'Etat dans la wilaya. Il est le délégué du Gouvernement. » L'article 111 ajoute qu'il « anime, coordonne et contrôle l'activité des services déconcentrés de l'Etat chargés des différents secteurs d'activités, dans la wilaya », à l'exclusion : de l'action pédagogique et de la réglementation (éducation, formation, enseignement supérieur, recherche scientifique) ; de l'assiette et du recouvrement des impôts ; du contrôle financier ; de l'administration des douanes ; de l'inspection du travail ; de l'inspection de la fonction publique ; et des services dont l'activité excède le territoire de la wilaya. Les modalités d'application sont fixées par voie règlementaire. L'article 121 précise que le wali est ordonnateur du budget d'équipement de l'Etat inscrit à son indicatif pour les programmes de développement de la wilaya.",
+            "en": "Under Article 110 of Law No. 12-07 on the wilaya, 'The wali is the representative of the State in the wilaya. He is the Government's delegate.' Article 111 provides that he 'animates, coordinates and controls the activity of the deconcentrated State services in charge of the different sectors of activity in the wilaya', excluding: pedagogical action and regulation in education, training, higher education and scientific research; assessment and collection of taxes; financial control; customs administration; labour inspection; civil service inspection; and services whose activity by nature or vocation extends beyond the wilaya. Implementing rules are set by regulation. Article 121 makes the wali the authorising officer for the State equipment budget entered under his heading for wilaya development programmes.",
+        },
+        "points": {
+            "ar": [
+                "المادتان 110 و111 من القانون 12-07 هما الأساس: تمثيل الدولة، ثم التنسيق والرقابة على المصالح اللامركزية.",
+                "الاستثناءات السبعة في المادة 111 حصرية: التعليم، الضرائب، الرقابة المالية، الجمارك، مفتشية العمل، مفتشية الوظيفة العمومية، والمصالح التي تتجاوز الولاية.",
+                "في المشاريع القطاعية، دوره تنسيقي ورقابي وليس إدارةً مباشرة لكل مصلحة؛ المادة 121 تجعله آمرًا بالصرف على اعتمادات التجهيز المخصصة للولاية.",
+                "القانون 90-09 القديم أُلغي بالمادة 180 من القانون 12-07؛ لا تعتمد عليه.",
+            ],
+            "fr": [
+                "Les articles 110 et 111 de la loi 12-07 sont le fondement : représentation de l'Etat, puis animation, coordination et contrôle des services déconcentrés.",
+                "Les sept exclusions de l'article 111 sont limitatives : enseignement, impôts, contrôle financier, douanes, inspection du travail, inspection de la fonction publique, services dépassant le territoire de la wilaya.",
+                "Pour un projet sectoriel, son rôle est de coordination et de contrôle, non de gestion directe de chaque service ; l'article 121 le rend ordonnateur des crédits d'équipement de l'Etat inscrits pour la wilaya.",
+                "L'ancienne loi 90-09 est abrogée par l'article 180 de la loi 12-07 : ne plus s'y référer.",
+            ],
+            "en": [
+                "Articles 110 and 111 of Law 12-07 are the basis: representation of the State, then animation, coordination and control of deconcentrated services.",
+                "The seven exclusions in Article 111 are exhaustive: education, taxes, financial control, customs, labour inspection, civil service inspection, and services extending beyond the wilaya.",
+                "For a sectoral project his role is coordination and control, not day-to-day management of each service; Article 121 makes him authorising officer for State equipment funds allocated to the wilaya.",
+                "The old Law 90-09 was repealed by Article 180 of Law 12-07; do not rely on it.",
+            ],
+        },
+        "keywords": [
+            "wali", "wilaya", "secteur", "secteurs", "sectoriel", "sectoriels", "sectorial",
+            "projets sectoriels", "projets de l'Etat", "programmes de developpement",
+            "services deconcentres", "representation de l'Etat", "delegue du gouvernement",
+            "loi 12-07", "article 110", "article 111", "ordonnateur", "budget d'equipement",
+            "الوالي", "الولاية", "قطاعي", "البرامج القطاعية", "المصالح اللامركزية",
+            "ممثل الدولة", "مندوب الحكومة", "قانون 12-07", "المادة 110", "المادة 111",
+            "sectoral projects", "state representative", "deconcentrated services",
+        ],
+        "source": "Loi n° 12-07 du 21 février 2012 relative à la wilaya, art. 110, 111, 121 et 180 (JORADP n° 12 du 29 février 2012)",
+        "source_ar": "القانون رقم 12-07 المؤرخ في 21 فيفري 2012 المتعلق بالولاية، المواد 110 و111 و121 و180 (الجريدة الرسمية عدد 12)",
+    },
 ]

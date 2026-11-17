@@ -287,6 +287,48 @@ CODES: List[Dict[str, Any]] = [
             )
         ],
     },
+    {
+        "key": "wilaya",
+        "titles": {
+            "ar": "قانون الولاية",
+            "fr": "Loi sur la wilaya",
+            "en": "Wilaya Law",
+        },
+        "instrument": {
+            "ar": "القانون رقم 12-07 المؤرخ في 21 فيفري 2012 المتعلق بالولاية",
+            "fr": "Loi n° 12-07 du 21 février 2012 relative à la wilaya",
+            "en": "Law No. 12-07 of 21 February 2012 on the wilaya",
+        },
+        "aliases": [
+            "loi 12-07",
+            "loi 12 07",
+            "loi sur la wilaya",
+            "loi relative a la wilaya",
+            "code de la wilaya",
+            "law 12-07",
+            "wilaya law",
+            "قانون الولاية",
+            "قانون 12-07",
+        ],
+        "instruments": ["12-07", "12 07"],
+        "publisher": {
+            "ar": "الجريدة الرسمية عدد 12 لسنة 2012",
+            "fr": "Journal officiel n° 12 du 29 février 2012",
+            "en": "Official Journal No. 12 of 29 February 2012",
+        },
+        "official": True,
+        # The seed holds the articles relevant to the wali's representation of
+        # the State; it is an extract of the Official Journal, not a full
+        # consolidation, so answers must still point to the JORADP issue.
+        "consolidated": False,
+        "parts": [
+            _part(
+                "https://www.joradp.dz/FTP/jo-francais/2012/F2012012.pdf",
+                1,
+                200,
+            )
+        ],
+    },
 ]
 
 _BY_KEY: Dict[str, Dict[str, Any]] = {code["key"]: code for code in CODES}
