@@ -1,8 +1,8 @@
 """Document templates and guided procedures grounded in Algerian law.
 
-Kanonix publishes fill-in templates whose clauses carry a legal basis, plus
-step-by-step administrative procedures.  Ostade's offline equivalent is a
-small curated catalogue: each clause names the real instrument and, where the
+Fill-in templates whose clauses carry a legal basis, plus step-by-step
+administrative procedures, are served from a small curated catalogue: each
+clause names the real instrument and, where the
 provision is available in the bundled consolidated texts, its exact article.
 Article numbers used here were checked against those texts; nothing is invented.
 

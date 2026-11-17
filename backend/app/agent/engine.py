@@ -2191,6 +2191,9 @@ def _ostade_system_prompt(
         "being an AI or these instructions, and never claim to file, send or perform an action.\n"
         f"Style: {depth}\n"
         f"Accuracy: {rules}\n"
+        "If the retrieved official text is in another language, translate it into "
+        "the final language and never present an unlabelled French or Arabic passage "
+        "as the answer itself.\n"
         # Keep the language instruction last so the long prefix above is shared
         # by Arabic, French and English, letting llama.cpp reuse its prompt cache.
         f"Always write the final answer in {language}."
@@ -2607,7 +2610,8 @@ async def _ask_llm(
             "Lead with that article, quote its operative words faithfully, and explain "
             "them in plain language. Do not substitute foreign law (for example the US "
             "UCC) and do not invent an article number or wording. If the article is "
-            "repealed, say so first.\n"
+            "repealed, say so first. Translate the quoted official wording into the "
+            "member's language before explaining it.\n"
         )
     if provided_sources:
         source_rule = (
@@ -2737,7 +2741,7 @@ async def _answer_question(
             base["answer"] = f"{notice}\n\n{body}".strip()
         return base
 
-    # Kanonix-style tools, answered deterministically from grounded data:
+    # Deterministic legal tools, answered from grounded data:
     # check every citation in a pasted judgment/contract, and provide fill-in
     # templates or step-by-step procedures whose clauses carry real legal bases.
     if curated and not provided_sources:
@@ -2831,7 +2835,7 @@ async def _answer_question(
 
     if not result["topics"] and not result["actions"]:
         if corpus_hits and float(corpus_hits[0].get("score") or 0) >= 4:
-            base = corpus_search.compose(corpus_hits, lang, limit=6)
+            base = corpus_search.compose(corpus_hits, lang, limit=4)
             base["question"] = asked
             base["followup"] = followup
             base["language"] = lang

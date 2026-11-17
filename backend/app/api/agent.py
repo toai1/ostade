@@ -438,7 +438,7 @@ async def agent_corpus_search(
                 "language": hit.get("lang", ""),
                 "heading": hit.get("heading", ""),
                 "text": hit.get("text", ""),
-                "url": hit.get("url", ""),
+                "url": corpus_search.public_url(hit),
                 "score": hit.get("score", 0),
             }
             for hit in hits

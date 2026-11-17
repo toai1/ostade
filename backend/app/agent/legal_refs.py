@@ -337,10 +337,10 @@ _FOREIGN_CODE_HOSTS = FOREIGN_CODE_HOSTS
 
 
 # ---------------------------------------------------------------------------
-# Bundled Kanonix corpus (sitemap-listed public legal texts)
+# Bundled corpus of public Algerian legal texts
 # ---------------------------------------------------------------------------
-# tools/ingest_kanonix_corpus.py builds legal_corpus/ from Kanonix's public
-# sitemaps.  It holds 36 Algerian laws in Arabic and French with every article,
+# The corpus ingestion tool builds legal_corpus/ from sitemap-listed public
+# texts.  It holds 36 Algerian laws in Arabic and French with every article,
 # so exact citations resolve offline and instantly, and natural-language
 # questions can be grounded in real article text (see corpus_search.py).
 CORPUS_DIR = Path(__file__).with_name("legal_corpus")
@@ -421,9 +421,24 @@ def corpus_stats() -> Dict[str, Any]:
         "available": bool(manifest.get("documents")),
         "documents": len(manifest.get("documents") or []),
         "articles": int((manifest.get("totals") or {}).get("articles") or 0),
-        "source": manifest.get("source", "https://kanonix.app"),
+        # Internal build provenance stays in the manifest; it is not a UI source.
+        "source": "Official Journal of the People's Democratic Republic of Algeria",
         "generated_at": manifest.get("generated_at", ""),
     }
+
+
+_OFFICIAL_JOURNAL_URL = "https://www.joradp.dz/"
+
+
+def official_corpus_url(key: str) -> str:
+    """Public source URL for a bundled law, never an ingestion-host URL."""
+    legacy = _CORPUS_LEGACY.get(key)
+    code = _BY_KEY.get(key) or (_BY_KEY.get(legacy) if legacy else None)
+    for part in (code or {}).get("parts") or []:
+        url = str(part.get("url") or "").strip()
+        if url:
+            return url
+    return _OFFICIAL_JOURNAL_URL
 
 
 def corpus_document(slug: str) -> Optional[Dict[str, Any]]:
@@ -576,7 +591,7 @@ def corpus_lookup(
                 if re.search(r"abrog|ملغاة|ملغي", chunk, re.I):
                     repealed = True
 
-    # The curated codes carried amendment/repeal notes that the clean Kanonix
+    # The curated codes carried amendment/repeal notes that the clean corpus
     # article pages do not repeat.  Keep that legal-status metadata when the
     # corpus key corresponds to one of those codes; the article text and source
     # URL still come from the corpus so the quotation itself is exact.
@@ -619,8 +634,8 @@ def corpus_lookup(
             break
 
     # Keep the curated identity (titles, publisher, status warnings) when this
-    # corpus law is one of the established codes.  The article body and URL
-    # still come from the exact corpus page.
+    # corpus law is one of the established codes.  The article body still comes
+    # from the exact corpus article; the public link points to the Official Journal.
     code = (
         _BY_KEY.get(key)
         if key in _CORPUS_LEGACY
@@ -648,10 +663,10 @@ def corpus_lookup(
             "amended": amended,
             "cross_refs": cross_refs,
         },
-        "url": article.get("url") or str(document.get("source_url") or ""),
-        "journal_url": str(document.get("journal_url") or ""),
+        "url": official_corpus_url(corpus_key),
+        "journal_url": _OFFICIAL_JOURNAL_URL,
         "language": lang,
-        "source": "kanonix_corpus",
+        "source": "Official Journal of Algeria",
     }
 
 

@@ -1,10 +1,10 @@
 """Verify the statutory references found in a judgment or contract.
 
-Kanonix exposes a "vérification des références" tool: give it a decision or a
-contract and it reports, article by article, whether the cited provision is in
-force, amended or repealed.  Ostade already downloads and extracts exact
-articles in :mod:`app.agent.legal_refs`; this module adds the multi-reference
-layer on top of that grounded data so the check works without a language model.
+A "vérification des références" tool takes a decision or contract and reports,
+article by article, whether the cited provision is in force, amended or
+repealed.  Ostade already downloads and extracts exact articles in
+:mod:`app.agent.legal_refs`; this module adds the multi-reference layer on top
+of that grounded data so the check works without a language model.
 
 Design rules:
 
