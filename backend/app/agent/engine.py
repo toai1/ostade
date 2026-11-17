@@ -33,6 +33,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from app.agent import citations
+from app.agent import corpus_search
 from app.agent import guides
 from app.agent import jurisdiction as jur
 from app.agent import legal_refs
@@ -2575,7 +2576,7 @@ async def _ask_llm(
     agent: Optional[Dict[str, Any]] = None,
     jurisdiction: Optional[Dict[str, Any]] = None,
     provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
-    authority: Optional[Dict[str, Any]] = None,
+    authority: Optional[Any] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ask the selected provider for a grounded answer.
 
@@ -2814,7 +2815,49 @@ async def _answer_question(
                 _apply_llm(base, enhanced, deep)
         return _decorate(base)
 
+    # Full-corpus retrieval.  When no curated topic or exact citation matches,
+    # search all 36 bundled laws for the real provisions rather than falling
+    # through to generic web snippets.  This is the article-level capability
+    # that makes an ordinary-language legal question answerable from the law.
+    search_text = member_sources.question_text(merged if followup else asked) or (
+        merged if followup else asked
+    )
+    corpus_hits: List[Dict[str, Any]] = []
+    if curated and not provided_sources and not statute:
+        try:
+            corpus_hits = corpus_search.search(search_text, lang, limit=6)
+        except Exception:
+            corpus_hits = []
+
     if not result["topics"] and not result["actions"]:
+        if corpus_hits and float(corpus_hits[0].get("score") or 0) >= 4:
+            base = corpus_search.compose(corpus_hits, lang, limit=6)
+            base["question"] = asked
+            base["followup"] = followup
+            base["language"] = lang
+            base["mode"] = "complex" if deep else "normal"
+            if turns:
+                base["history_length"] = len(turns)
+            if _llm_ready(agent):
+                enhanced = await _ask_llm(
+                    asked,
+                    lang,
+                    [],
+                    turns,
+                    "complex" if deep else "normal",
+                    None,
+                    merged if followup else None,
+                    on_token,
+                    agent=agent,
+                    jurisdiction=jurisdiction,
+                    authority=[
+                        corpus_search.as_found(hit, lang) for hit in corpus_hits[:4]
+                    ],
+                )
+                if enhanced:
+                    _apply_llm(base, enhanced, deep)
+            return _decorate(base)
+
         if not followup and not provided_sources:
             greeting = _small_talk(asked, lang)
             if greeting:
@@ -2923,9 +2966,17 @@ async def _answer_question(
                 on_token,
                 agent=agent,
                 jurisdiction=jurisdiction,
+                authority=[
+                    corpus_search.as_found(hit, lang) for hit in corpus_hits[:4]
+                ] or None,
             )
         if enhanced:
             _apply_llm(dossier, enhanced, deep=True)
+        if corpus_hits:
+            dossier["citations"] = _merge_citations(
+                dossier.get("citations") or [],
+                corpus_search.citations_from_hits(corpus_hits, lang),
+            )
         if turns:
             dossier["history_length"] = len(turns)
         return _decorate(dossier)
@@ -2951,9 +3002,17 @@ async def _answer_question(
                 on_token,
                 agent=agent,
                 jurisdiction=jurisdiction,
+                authority=[
+                    corpus_search.as_found(hit, lang) for hit in corpus_hits[:4]
+                ] or None,
             )
     if enhanced:
         _apply_llm(result, enhanced)
+    if corpus_hits:
+        result["citations"] = _merge_citations(
+            result.get("citations") or [],
+            corpus_search.citations_from_hits(corpus_hits, lang),
+        )
     if web_sources:
         result["citations"] = _merge_citations(
             result.get("citations") or [], _web_citations(web_sources)

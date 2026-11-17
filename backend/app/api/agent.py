@@ -16,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.engine import answer_question, analyze_document, extract_document
 from app.agent import citations as citation_engine
+from app.agent import corpus_search
 from app.agent import guides as guide_catalog
 from app.agent import jurisdiction as jur
+from app.agent import legal_refs
 from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
 from app.agent.providers import PROVIDERS, catalog, resolve_provider
@@ -266,6 +268,7 @@ async def agent_info(
             "official": sum(1 for item in source_catalog.SOURCES if item.get("official")),
             "catalog": source_catalog.catalog("fr"),
         },
+        "legal_corpus": legal_refs.corpus_stats(),
         "sample_questions": _samples_for(jurisdiction),
         "capabilities": [
             "legal_qa",
@@ -278,6 +281,8 @@ async def agent_info(
             "conversation_memory",
             "deep_research",
             "citation_verification",
+            "full_legal_corpus",
+            "article_search",
             "document_templates",
             "procedure_guides",
             "local_reasoning",
@@ -377,17 +382,95 @@ async def agent_procedures(
     return {"count": len(items), "language": code, "procedures": items}
 
 
+@router.get("/article")
+async def agent_article(
+    citation: str,
+    language: str = "",
+    current_user: User = Depends(get_current_user),
+):
+    """Quote one exact Algerian statutory article from the bundled corpus."""
+    text = (citation or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Citation is empty.")
+    lang = _catalog_lang(language)
+    found = await legal_refs.lookup(text, lang, fast=True, country="DZ")
+    if not found:
+        raise HTTPException(
+            status_code=404, detail="No bundled Algerian text matched that citation."
+        )
+    result = legal_refs.compose(found, lang)
+    result.update(
+        {
+            "language": lang,
+            "citation": found.get("citation") or {},
+            "source_url": found.get("url", ""),
+            "journal_url": found.get("journal_url", ""),
+            "source": found.get("source", "legal_seed"),
+        }
+    )
+    return result
+
+
+@router.get("/corpus/search")
+async def agent_corpus_search(
+    question: str,
+    language: str = "",
+    limit: int = 6,
+    current_user: User = Depends(get_current_user),
+):
+    """Retrieve real article text from the full bundled Algerian-law corpus."""
+    text = (question or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Question is empty.")
+    lang = _catalog_lang(language)
+    size = max(1, min(int(limit or 6), 12))
+    hits = corpus_search.search(text, lang, limit=size)
+    return {
+        "language": lang,
+        "question": text,
+        "legal_corpus": legal_refs.corpus_stats(),
+        "count": len(hits),
+        "articles": [
+            {
+                "law": hit.get("key", ""),
+                "article": hit.get("n", ""),
+                "suffix": hit.get("suffix", ""),
+                "language": hit.get("lang", ""),
+                "heading": hit.get("heading", ""),
+                "text": hit.get("text", ""),
+                "url": hit.get("url", ""),
+                "score": hit.get("score", 0),
+            }
+            for hit in hits
+        ],
+        "citations": corpus_search.citations_from_hits(hits, lang),
+    }
+
+
 @router.get("/tools")
 async def agent_tools(current_user: User = Depends(get_current_user)):
     """Machine-readable catalogue of Ostade's grounded legal tools.
 
     External agents can use this to discover the same operations exposed to the
-    assistant: exact-article lookup, citation checking, templates and procedures.
+    assistant: exact-article lookup, full-corpus article search, citation
+    checking, templates and procedures.
     """
     return {
         "name": "Ostade legal tools",
-        "version": "1.0",
+        "version": "1.1",
         "tools": [
+            {
+                "name": "get_article",
+                "description": "Quote an exact article from the bundled full Algerian-law corpus (36 laws in Arabic and French).",
+                "endpoint": "GET /api/agent/article",
+                "input": {"citation": "string", "language": "ar|fr|en"},
+            },
+            {
+                "name": "search_corpus",
+                "description": "Retrieve the real statutory articles relevant to a natural-language question; no web result is treated as a statute.",
+                "endpoint": "GET /api/agent/corpus/search",
+                "input": {"question": "string", "language": "ar|fr|en", "limit": "1-12"},
+            },
             {
                 "name": "verify_citations",
                 "description": "Check each article citation in a text against bundled Algerian legal texts and report in force / amended / repealed / unverified.",

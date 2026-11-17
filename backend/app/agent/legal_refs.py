@@ -22,6 +22,7 @@ Design rules:
 from __future__ import annotations
 
 import html as html_module
+import json
 import os
 import re
 import tempfile
@@ -333,6 +334,325 @@ CODES: List[Dict[str, Any]] = [
 
 _BY_KEY: Dict[str, Dict[str, Any]] = {code["key"]: code for code in CODES}
 _FOREIGN_CODE_HOSTS = FOREIGN_CODE_HOSTS
+
+
+# ---------------------------------------------------------------------------
+# Bundled Kanonix corpus (sitemap-listed public legal texts)
+# ---------------------------------------------------------------------------
+# tools/ingest_kanonix_corpus.py builds legal_corpus/ from Kanonix's public
+# sitemaps.  It holds 36 Algerian laws in Arabic and French with every article,
+# so exact citations resolve offline and instantly, and natural-language
+# questions can be grounded in real article text (see corpus_search.py).
+CORPUS_DIR = Path(__file__).with_name("legal_corpus")
+
+_CORPUS_EN_TITLES = {
+    "03-10": "Environment Law",
+    "04-02": "Consumer Protection Law",
+    "05-12": "Water Law",
+    "06-02": "Notary Law",
+    "08-09": "Civil and Administrative Procedure Code",
+    "11-10": "Commune Law",
+    "12-07": "Wilaya Law",
+    "13-07": "Law on Lawyers",
+    "15-12": "Child Protection Law",
+    "18-05": "Electronic Commerce Law",
+    "18-11": "Health Law",
+    "19-13": "Hydrocarbons Law",
+    "22-18": "Investment Law",
+    "23-09": "Monetary and Banking Law",
+    "23-12": "Public Contracts Law",
+    "25-14": "Criminal Procedure Code",
+    "26-09": "Road Traffic Law",
+    "79-07": "Customs Law",
+    "83-11": "Social Insurance Law",
+    "84-11": "Family Code",
+    "90-11": "Labour Relations Code",
+    "90-29": "Planning and Urban Development Law",
+    "03-03": "Competition Ordinance",
+    "06-03": "Civil Service Ordinance",
+    "21-01": "Elections Ordinance",
+    "26-01": "Military Justice Ordinance",
+    "66-156": "Criminal Code",
+    "70-86": "Nationality Code",
+    "75-58": "Civil Code",
+    "75-59": "Commercial Code",
+    "76-101": "Direct Tax Code",
+    "76-102": "Turnover Tax Code",
+    "76-103": "Stamp Duty Law",
+    "76-105": "Registration Code",
+    "76-80": "Maritime Code",
+    "95-07": "Insurance Code",
+}
+
+_CORPUS_LEGACY = {
+    "civil": "ordonnance-75-58",
+    "commerce": "ordonnance-75-59",
+    "penal": "ordonnance-66-156",
+    "travail": "loi-90-11",
+    "wilaya": "loi-12-07",
+}
+
+_CORPUS_PUBLISHER = {
+    "ar": "الجريدة الرسمية للجمهورية الجزائرية الديمقراطية الشعبية",
+    "fr": "Journal officiel de la République algérienne démocratique et populaire",
+    "en": "Official Journal of the People's Democratic Republic of Algeria",
+}
+
+_manifest_cache: Optional[Dict[str, Any]] = None
+_corpus_docs: Dict[str, Dict[str, Any]] = {}
+_corpus_codes: Dict[str, Dict[str, Any]] = {}
+
+
+def corpus_manifest() -> Dict[str, Any]:
+    """Manifest of the bundled corpus (empty when the corpus is not shipped)."""
+    global _manifest_cache
+    if _manifest_cache is None:
+        path = CORPUS_DIR / "manifest.json"
+        try:
+            _manifest_cache = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _manifest_cache = {"documents": [], "totals": {"articles": 0}}
+    return _manifest_cache
+
+
+def corpus_stats() -> Dict[str, Any]:
+    manifest = corpus_manifest()
+    return {
+        "available": bool(manifest.get("documents")),
+        "documents": len(manifest.get("documents") or []),
+        "articles": int((manifest.get("totals") or {}).get("articles") or 0),
+        "source": manifest.get("source", "https://kanonix.app"),
+        "generated_at": manifest.get("generated_at", ""),
+    }
+
+
+def corpus_document(slug: str) -> Optional[Dict[str, Any]]:
+    if slug in _corpus_docs:
+        return _corpus_docs[slug]
+    entry = next(
+        (d for d in corpus_manifest().get("documents", []) if d.get("slug") == slug),
+        None,
+    )
+    if not entry:
+        return None
+    try:
+        data = json.loads((CORPUS_DIR / entry["file"]).read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return None
+    _corpus_docs[slug] = data
+    return data
+
+
+def _corpus_short_aliases(title: str) -> List[str]:
+    """Names like 'code de commerce' inside a full instrument title."""
+    aliases: List[str] = []
+    text = str(title or "")
+    for marker in ("portant ", "relative au ", "relative à ", "relative aux ",
+                   "concernant ", "instituant ", "portant code "):
+        index = text.lower().find(marker)
+        if index >= 0:
+            phrase = text[index + len(marker):].split(" du ")[0].split(" du,")[0]
+            phrase = phrase.split(",")[0].strip(" .:")
+            if len(phrase) > 6:
+                aliases.append(phrase)
+    return aliases
+
+
+def _build_corpus_codes() -> List[Dict[str, Any]]:
+    by_key: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for entry in corpus_manifest().get("documents", []):
+        by_key.setdefault(entry["key"], {})[entry["lang"]] = entry
+
+    legacy_aliases: Dict[str, List[str]] = {}
+    for legacy_key, target in _CORPUS_LEGACY.items():
+        legacy = _BY_KEY.get(legacy_key)
+        if legacy:
+            legacy_aliases.setdefault(target, []).extend(legacy["aliases"])
+
+    codes: List[Dict[str, Any]] = []
+    for key, docs in sorted(by_key.items()):
+        fr = docs.get("fr") or docs.get("ar")
+        ar = docs.get("ar") or docs.get("fr")
+        instrument = str(fr.get("instrument") or "").strip()
+        english = _CORPUS_EN_TITLES.get(instrument, str(fr.get("title") or key))
+        aliases = [
+            key,
+            key.replace("-", " "),
+            instrument,
+            instrument.replace("-", " "),
+            str(fr.get("title") or ""),
+            str(ar.get("title") or ""),
+            english,
+        ]
+        aliases.extend(_corpus_short_aliases(str(fr.get("title") or "")))
+        aliases.extend(legacy_aliases.get(key, []))
+        aliases = [alias for alias in dict.fromkeys(aliases) if alias]
+        codes.append(
+            {
+                "key": key,
+                "titles": {
+                    "ar": str(ar.get("title") or english),
+                    "fr": str(fr.get("title") or english),
+                    "en": english,
+                },
+                "instrument": {
+                    "ar": str(ar.get("title") or english),
+                    "fr": str(fr.get("title") or english),
+                    "en": f"{english} ({instrument})" if instrument else english,
+                },
+                "aliases": aliases,
+                "instruments": [instrument, instrument.replace("-", " ")] if instrument else [],
+                "publisher": dict(_CORPUS_PUBLISHER),
+                "official": True,
+                "consolidated": True,
+                "corpus": True,
+                "parts": [],
+            }
+        )
+    return codes
+
+
+for _generated in _build_corpus_codes():
+    if _generated["key"] not in _BY_KEY:
+        CODES.append(_generated)
+        _BY_KEY[_generated["key"]] = _generated
+        _corpus_codes[_generated["key"]] = _generated
+
+
+def corpus_code(key: str) -> Optional[Dict[str, Any]]:
+    return _corpus_codes.get(key)
+
+
+def corpus_slug_for_key(key: str) -> Optional[str]:
+    """Curated key -> bundled corpus key (same key when it is already corpus)."""
+    if key in _CORPUS_LEGACY:
+        return _CORPUS_LEGACY[key]
+    return key if key in _corpus_codes else None
+
+
+def corpus_lookup(
+    key: str,
+    number: str,
+    suffix: str = "",
+    lang: str = "en",
+) -> Optional[Dict[str, Any]]:
+    """Resolve an article from the bundled corpus into the standard ``found`` shape."""
+    corpus_key = corpus_slug_for_key(key)
+    if not corpus_key:
+        return None
+    preferred = lang if lang in ("ar", "fr") else "fr"
+    fallback = "ar" if preferred == "fr" else "fr"
+    document = corpus_document(f"{corpus_key}-{preferred}") or corpus_document(
+        f"{corpus_key}-{fallback}"
+    )
+    if not document:
+        return None
+    if document.get("lang") not in (preferred, "ar", "fr"):
+        return None
+
+    target = str(number).strip()
+    wanted_suffix = str(suffix or "").strip().lower()
+    article = None
+    for item in document.get("articles", []):
+        if str(item.get("n")) != target:
+            continue
+        item_suffix = str(item.get("suffix") or "").lower()
+        if wanted_suffix and wanted_suffix not in item_suffix:
+            continue
+        if article is None or len(item.get("text") or "") > len(article.get("text") or ""):
+            article = item
+    if not article:
+        return None
+
+    notes = str(document.get("amendments") or "")
+    article_notes: List[str] = []
+    amended = False
+    repealed = False
+    if notes and target:
+        for chunk in re.split(r"(?=المادة\s*\d|\bArticle\s*\d)", notes):
+            if re.search(r"(?:المادة|Article)\s*" + re.escape(target) + r"\b", chunk, re.I):
+                article_notes.append(" ".join(chunk.split())[:400])
+                amended = True
+                if re.search(r"abrog|ملغاة|ملغي", chunk, re.I):
+                    repealed = True
+
+    # The curated codes carried amendment/repeal notes that the clean Kanonix
+    # article pages do not repeat.  Keep that legal-status metadata when the
+    # corpus key corresponds to one of those codes; the article text and source
+    # URL still come from the corpus so the quotation itself is exact.
+    legacy_key = next(
+        (legacy for legacy, corpus in _CORPUS_LEGACY.items() if corpus == corpus_key),
+        "",
+    )
+    legacy_code = _BY_KEY.get(legacy_key)
+    if legacy_code and legacy_code.get("parts") and not repealed:
+        part_index = _part_index_for(legacy_code, target)
+        legacy_text = ""
+        cache = _cache_path(legacy_code["key"], part_index)
+        try:
+            if cache.is_file() and time.time() - cache.stat().st_mtime < CACHE_DAYS * 86400:
+                legacy_text = cache.read_text(encoding="utf-8")
+        except OSError:
+            pass
+        if not legacy_text:
+            try:
+                seed = _seed_path(legacy_code["key"], part_index)
+                if seed.is_file():
+                    legacy_text = seed.read_text(encoding="utf-8")
+            except OSError:
+                pass
+        legacy_article = (
+            extract_article(legacy_text, target, suffix) if legacy_text else None
+        )
+        if legacy_article:
+            repealed = bool(legacy_article.get("repealed"))
+            amended = amended or bool(legacy_article.get("amended"))
+            if legacy_article.get("notes") and legacy_article["notes"] not in article_notes:
+                article_notes.insert(0, legacy_article["notes"][:400])
+
+    cross_refs: List[str] = []
+    for match in _ARTICLE_RE.finditer(str(article.get("text") or "")):
+        value = match.group(1)
+        if value not in cross_refs:
+            cross_refs.append(value)
+        if len(cross_refs) >= 5:
+            break
+
+    # Keep the curated identity (titles, publisher, status warnings) when this
+    # corpus law is one of the established codes.  The article body and URL
+    # still come from the exact corpus page.
+    code = (
+        _BY_KEY.get(key)
+        if key in _CORPUS_LEGACY
+        else (_corpus_codes.get(corpus_key) or _BY_KEY.get(key) or _BY_KEY.get(corpus_key))
+    )
+    if not code:
+        return None
+    return {
+        "code": code,
+        "citation": {
+            "code": code["key"],
+            "article": target,
+            "suffix": str(article.get("suffix") or ""),
+            "raw": f"article {target}",
+        },
+        "part_index": 0,
+        "part": {"url": article.get("url") or "", "corpus": True},
+        "article": {
+            "number": target,
+            "suffix": str(article.get("suffix") or ""),
+            "heading": str(article.get("heading") or ""),
+            "text": str(article.get("text") or ""),
+            "notes": "\n".join(article_notes[:3]),
+            "repealed": repealed,
+            "amended": amended,
+            "cross_refs": cross_refs,
+        },
+        "url": article.get("url") or str(document.get("source_url") or ""),
+        "journal_url": str(document.get("journal_url") or ""),
+        "language": lang,
+        "source": "kanonix_corpus",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -709,14 +1029,24 @@ def _code_for_text(text: str) -> Optional[Dict[str, Any]]:
             index = folded.find(needle)
             if index < 0:
                 continue
-            score = float(len(needle)) + (0.1 if code["consolidated"] else 0.0)
+            # Prefer an established curated code when an alias is equally
+            # specific; the generated corpus aliases only add coverage.
+            score = (
+                float(len(needle))
+                + (0.1 if code["consolidated"] else 0.0)
+                + (0.25 if not code.get("corpus") else 0.0)
+            )
             if best is None or score > best[0]:
                 best = (score, code)
         for instrument in code["instruments"]:
             if re.search(
                 r"(?<![\d])" + re.escape(_fold(instrument)) + r"(?![\d])", folded
             ):
-                score = float(len(instrument)) + 5.0
+                score = (
+                    float(len(instrument))
+                    + 5.0
+                    + (0.25 if not code.get("corpus") else 0.0)
+                )
                 if best is None or score > best[0]:
                     best = (score, code)
     return best[1] if best else None
@@ -910,6 +1240,8 @@ def extract_article(
 
 
 def _part_index_for(code: Dict[str, Any], number: str) -> int:
+    if not code.get("parts"):
+        return 0
     try:
         value = int(number)
     except (TypeError, ValueError):
@@ -945,6 +1277,14 @@ async def lookup(
     code = _BY_KEY.get(citation["code"])
     if not code:
         return None
+    # The bundled corpus is checked first: it holds the full text of 36 laws in
+    # Arabic and French, resolves offline, and cannot be confused with a
+    # foreign-code page.  The canonical download path stays as a fallback.
+    bundled = corpus_lookup(
+        code["key"], citation["article"], citation["suffix"], lang
+    )
+    if bundled:
+        return bundled
     part_index = _part_index_for(code, citation["article"])
     text = await _code_text(code, part_index, fast=fast)
     if not text:
@@ -1212,8 +1552,10 @@ def as_source(found: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
     }
 
 
-def context_block(found: Dict[str, Any], lang: str = "en") -> str:
-    """Prompt block presenting the article as the governing provision."""
+def context_block(found: Any, lang: str = "en") -> str:
+    """Prompt block presenting the article(s) as the governing provision."""
+    if isinstance(found, (list, tuple)):
+        return "\n\n".join(context_block(item, lang) for item in found if item)
     code = found["code"]
     number = found["article"]["number"] + (found["article"]["suffix"] or "")
     code_label = _CODE_LABEL.get(lang, _CODE_LABEL["en"])(code)

@@ -197,7 +197,7 @@ async def verify(
             "status_label": _STATUS_LABEL["unverified"][lang],
             "text": "",
             "notes": "",
-            "url": code["parts"][0]["url"],
+            "url": ((code.get("parts") or [{}])[0].get("url") or "https://www.joradp.dz/"),
             "publisher": code["publisher"].get(lang) or code["publisher"]["en"],
         }
         # Reuse the exact-article lookup: it applies the disk cache and the
