@@ -1,4 +1,4 @@
-# Ostade — the legal operating system for Algeria and the Maghreb
+# Ostade — the legal operating system for Algeria 
 
 Ostade is a private practice platform for lawyers: a lawyers-only network, a
 matter-centric practice manager, a client portal, invoices, e-signature and
