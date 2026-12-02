@@ -19,7 +19,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $electronDir = Join-Path $root 'electron'
 $appDir = Join-Path $root 'build\electron-dist\win-unpacked'
 $appExe = Join-Path $appDir 'Ostade.exe'
-$issFile = Join-Path $root 'convertx_setup.iss'
+$issFile = Join-Path $root 'installer\ostade-setup.iss'
 $outputDir = Join-Path $root 'installer\Output'
 
 function Write-Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }
