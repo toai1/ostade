@@ -155,6 +155,26 @@ def test_self_corrections_reset_the_previous_topic():
         )
 
 
+def test_self_corrections_reset_the_previous_topic():
+    history = [
+        {"role": "user", "content": "What are the conditions for marriage in Algeria?"},
+        {"role": "assistant", "content": "Marriage is governed by the Family Code."},
+    ]
+    corrections = [
+        "No, I meant divorce procedure",
+        "Actually, I meant employment dismissal",
+        "Correction: I was asking about company registration",
+        "لا بل المقصود الطلاق",
+    ]
+    for correction in corrections:
+        merged = engine._merge_history(correction, history)
+        safe = correction.encode("ascii", "backslashreplace").decode("ascii")
+        check(
+            merged == correction,
+            f"self-correction resets context: {safe}",
+        )
+
+
 def test_typo_multilingual_and_followup_retrieval():
     cases = [
         ("What are the rules for marrige in Algeria?", "en", "loi-84-11"),
