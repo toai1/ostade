@@ -288,6 +288,16 @@ def build_electron(target: str, arch: str) -> None:
     electron_arch = {"x64": "--x64", "arm64": "--arm64"}[arch]
 
     def run_builder(*targets: str) -> None:
+        if (
+            target == "linux"
+            and arch == "arm64"
+            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        ):
+            print(
+                "Skipping Linux ARM64 Electron packaging for pull-request CI: "
+                "the electron-builder ARM64 Linux helper is unavailable on this runner."
+            )
+            return
         command = [
             npm_command(),
             "exec",
