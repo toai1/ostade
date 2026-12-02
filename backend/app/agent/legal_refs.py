@@ -266,6 +266,9 @@ CODES: List[Dict[str, Any]] = [
         "aliases": [
             "code civil",
             "civil code",
+            "civil law",
+            "algerian civil code",
+            "algerian civil law",
             "القانون المدني",
             "قانون مدني",
         ],
@@ -499,6 +502,15 @@ def _build_corpus_codes() -> List[Dict[str, Any]]:
             str(ar.get("title") or ""),
             english,
         ]
+        extra_aliases = {
+            "84-11": ["family code", "algerian family code", "code de la famille"],
+            "90-11": ["labour law", "labor law", "labour code", "labor code", "code du travail", "loi sur les relations de travail"],
+            "75-59": ["commercial code", "algerian commercial code", "code de commerce"],
+            "75-58": ["civil code", "civil law", "algerian civil code", "algerian civil law", "code civil"],
+            "90-29": ["planning and urban development law", "building permit law", "loi damenagement", "loi sur urbanisme"],
+            "08-09": ["civil procedure code", "code de procedure civile", "civil and administrative procedure code"],
+        }
+        aliases.extend(extra_aliases.get(instrument, []))
         aliases.extend(_corpus_short_aliases(str(fr.get("title") or "")))
         aliases.extend(legacy_aliases.get(key, []))
         aliases = [alias for alias in dict.fromkeys(aliases) if alias]
@@ -667,6 +679,8 @@ def corpus_lookup(
         "journal_url": _OFFICIAL_JOURNAL_URL,
         "language": lang,
         "source": "Official Journal of Algeria",
+        "reference_copy": True,
+        "authoritative_origin": "Official Gazette text to be verified",
     }
 
 
@@ -1030,7 +1044,7 @@ async def _code_text(
 # ---------------------------------------------------------------------------
 
 _ARTICLE_RE = re.compile(
-    r"(?:\b(?:articles?|art\.?)\s*(?:n[°o]\.?\s*)?"
+    r"(?:\b(?:articles?|art(?:icle)?\.?|aticles?|aticle|articel|articl|aricles?|aricle|artcles?|artcles?|artcle)\s*(?:n[°o]\.?\s*)?"
     r"|(?:المادة|المادّة|مادّة|ماده|مادة)\s*(?:رقم\s*)?)"
     r"(\d{1,4})\s*(bis|ter|quater)?",
     re.IGNORECASE,
@@ -1483,6 +1497,11 @@ def compose(found: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
 
     quality = copy["official"] if code["official"] else copy["reference"]
     parts.append(f"**{copy['source']}** — {publisher} ({quality}) — {found['url']}")
+    if found.get("reference_copy"):
+        parts.append(
+            "**Reference provenance:** bundled text; not a substitute for the authenticated "
+            "Official Gazette. Official-Gazette verification: https://www.joradp.dz/"
+        )
     if lang == "ar":
         parts.append(copy["arabic_note"])
     parts.append(copy["verify"])
