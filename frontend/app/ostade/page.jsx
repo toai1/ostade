@@ -168,6 +168,10 @@ const COPY = {
     engineDeep: 'Deep dossier',
     fastMode: 'Fast',
     aiMode: 'AI on',
+    onlineMode: 'Online AI',
+    providerPrivacy:
+      'Online mode sends your question, necessary follow-up context, and relevant source excerpts to this provider. Review its privacy terms before sending confidential client information.',
+    modelFallback: 'No AI-generated answer; this response uses the available sources only:',
     fastModeHint:
       'Fast mode: answers from the law base and web in seconds, with no AI model in memory. Click to turn on local AI (slower, more detailed).',
     aiModeHint:
@@ -368,6 +372,10 @@ const COPY = {
     engineDeep: 'Dossier approfondi',
     fastMode: 'Rapide',
     aiMode: 'IA active',
+    onlineMode: 'IA en ligne',
+    providerPrivacy:
+      'Le mode en ligne envoie votre question, le contexte nécessaire aux suivis et les extraits pertinents à ce fournisseur. Consultez ses règles de confidentialité avant d’envoyer des informations confidentielles sur un client.',
+    modelFallback: 'Aucune réponse générée par l’IA ; cette réponse s’appuie uniquement sur les sources disponibles :',
     fastModeHint:
       "Mode rapide : réponses en quelques secondes depuis la base juridique et le web, sans modèle IA en mémoire. Cliquez pour activer l'IA locale (plus lente, plus détaillée).",
     aiModeHint:
@@ -569,6 +577,10 @@ const COPY = {
     engineDeep: 'ملف معمّق',
     fastMode: 'سريع',
     aiMode: 'الذكاء مفعّل',
+    onlineMode: 'ذكاء اصطناعي عبر الإنترنت',
+    providerPrivacy:
+      'يرسل الوضع المتصل سؤالك والسياق الضروري للمتابعة والمقتطفات ذات الصلة إلى هذا المزوّد. راجع سياسة الخصوصية لديه قبل إرسال معلومات سرية عن العملاء.',
+    modelFallback: 'لم تُنشأ إجابة بالذكاء الاصطناعي؛ تعتمد هذه الإجابة على المصادر المتاحة فقط:',
     fastModeHint:
       'الوضع السريع: إجابات خلال ثوانٍ من قاعدة القانون والمصادر الإلكترونية دون تحميل نموذج الذكاء في الذاكرة. اضغط لتفعيل الذكاء المحلي (أبطأ وأكثر تفصيلًا).',
     aiModeHint:
@@ -1704,7 +1716,7 @@ function AssistantMessage({ result, c, lang, onAsk, onNotify, onSpeak, guest }) 
             className="text-[9px] uppercase tracking-wide bg-accent-100 text-accent-800 px-1.5 py-0.5 rounded-full"
             title={result.model || undefined}
           >
-            {engineLabel}
+            {result.engine === 'llm' ? result.provider_label || engineLabel : engineLabel}
           </span>
           <ConfidencePill result={result} c={c} />
           <button
@@ -1725,6 +1737,11 @@ function AssistantMessage({ result, c, lang, onAsk, onNotify, onSpeak, guest }) 
           </p>
         ) : null}
         <div className="mt-2 rounded-2xl bg-white border border-primary-100 p-4 shadow-sm">
+          {result.model_error ? (
+            <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+              <span className="font-semibold">{c.modelFallback}</span> {result.model_error}
+            </p>
+          ) : null}
           <RichText text={result.answer} lang={result.language || lang} />
           <CitationList citations={result.citations} c={c} />
           {result.actions?.length ? (
@@ -3129,6 +3146,11 @@ function ResearchModal({ open, onClose, c, lang, guest }) {
                     <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-primary-500 font-semibold">
                       <BookOpen className="w-3.5 h-3.5" /> {r.answer}
                     </div>
+                    {dossier.model_error ? (
+                      <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                        <span className="font-semibold">{c.modelFallback}</span> {dossier.model_error}
+                      </p>
+                    ) : null}
                     <div className="mt-2 text-sm text-slate-800">
                       <RichText text={dossier.answer} lang={dossier.language || lang} />
                     </div>
@@ -3453,6 +3475,11 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
         </div>
 
         <div className="p-4 space-y-3">
+          {meta?.group === 'cloud' ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+              {c.providerPrivacy}
+            </p>
+          ) : null}
           <label className="block">
             <span className="text-[11px] font-semibold text-primary-700">{c.provider}</span>
             <select
@@ -3908,19 +3935,31 @@ export default function OstadePage() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={toggleLocalAi}
-                title={localAi ? c.aiModeHint : c.fastModeHint}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2.5 text-[11px] font-bold border transition-colors ${
-                  localAi
-                    ? 'bg-accent-400 text-primary-950 border-accent-400 hover:bg-accent-300'
-                    : 'bg-white/10 text-white border-white/15 hover:bg-white/15'
-                }`}
-              >
-                {localAi ? <Sparkles className="w-3.5 h-3.5" /> : <Gauge className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{localAi ? c.aiMode : c.fastMode}</span>
-              </button>
+              {localProvider ? (
+                <button
+                  type="button"
+                  onClick={toggleLocalAi}
+                  title={localAi ? c.aiModeHint : c.fastModeHint}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2.5 text-[11px] font-bold border transition-colors ${
+                    localAi
+                      ? 'bg-accent-400 text-primary-950 border-accent-400 hover:bg-accent-300'
+                      : 'bg-white/10 text-white border-white/15 hover:bg-white/15'
+                  }`}
+                >
+                  {localAi ? <Sparkles className="w-3.5 h-3.5" /> : <Gauge className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{localAi ? c.aiMode : c.fastMode}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setProviderOpen(true)}
+                  title={c.providerPrivacy}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-accent-300/50 bg-accent-300/15 px-2.5 sm:px-3 py-2.5 text-[11px] font-bold text-accent-100"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{agentSettings?.label || info?.provider_label || c.onlineMode}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => (locked ? notify(c.lockedBody) : setVoiceOpen(true))}

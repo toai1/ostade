@@ -1027,9 +1027,10 @@ FOLLOWUP_RE = re.compile(
 LEGAL_SIGNAL_RE = re.compile(
     r"\b(law|legal|rights?|contract|agreement|court|judge|lawyer|attorney|divorce|marriage|"
     r"inheritance|lease|rent|landlord|tenant|dismissal|fired|salary|wage|cheque|check|debt|"
-    r"company|tax|police|complaint|procedure|evidence|hearing|case|custody|property|notary)\b"
+    r"company|tax|police|complaint|procedure|evidence|hearing|case|custody|property|notary|"
+    r"employer|sue|sued|suing|litigation|claim)\b"
     r"|قانون|حقوق|عقد|محكمة|قاضي|محامي|طلاق|زواج|ميراث|إيجار|كراء|فصل|طرد|شيك|دين|شركة|"
-    r"ضريبة|شرطة|شكوى|إجراء|جلسة|قضية|حضانة|عقار|موثق",
+    r"ضريبة|شرطة|شكوى|إجراء|جلسة|قضية|حضانة|عقار|موثق|دعوى|عمل|عامل|مشغل",
     re.IGNORECASE,
 )
 
@@ -1099,6 +1100,14 @@ def _merge_history(question: str, history: Optional[List[Dict[str, str]]]) -> st
     old subject does not contaminate the answer.
     """
     current = (question or "").strip()
+    # A new exact citation is a complete, self-contained request. Never append
+    # or replace it with an older article merely because "explain" or "it" is
+    # present in the follow-up.
+    try:
+        if legal_refs.parse_citation(current):
+            return current
+    except Exception:
+        pass
     turns = _history_turns(history)
     if not turns:
         return current
@@ -1113,8 +1122,9 @@ def _merge_history(question: str, history: Optional[List[Dict[str, str]]]) -> st
         if not previous:
             previous = content
         ranked_turn = rank_entries(content, 1)
-        if ranked_turn and ranked_turn[0][1] >= 4:
+        if not topic_previous and ranked_turn and ranked_turn[0][1] >= 4:
             topic_previous = content
+        if previous == content:
             break
     if not previous:
         return current
@@ -1976,6 +1986,73 @@ def _scope_answer(question: str, lang: str) -> Dict[str, Any]:
     }
 
 
+def _foreign_source_is_relevant(
+    question: str,
+    source: Dict[str, str],
+    jurisdiction: Dict[str, Any],
+) -> bool:
+    """Keep weak or unrelated web matches out of foreign legal answers."""
+    title = str(source.get("title") or "")
+    extract = str(source.get("extract") or "")
+    url = str(source.get("url") or "")
+    body = (title + " " + extract).lower()
+    name = str(jurisdiction.get("name") or "").lower()
+    if name and name not in body:
+        return False
+    question_terms = set(corpus_search.tokenize(question, expand=True))
+    body_terms = set(corpus_search.tokenize(body, expand=True))
+    overlap = len(question_terms & body_terms)
+    legal_terms = {
+        "law", "code", "act", "civil", "employment", "labour", "labor",
+        "marriage", "marriage", "divorce", "dismissal", "notice",
+        "termination", "court", "tribunal", "article", "legal",
+        "loi", "code", "droit", "contrat", "travail", "licenciement",
+        "mariage", "divorce", "tribunal", "avocat",
+        "قانون", "محكمة", "عقد", "عمل", "طرد", "طلاق", "زواج",
+    }
+    has_legal_overlap = bool(legal_terms & (question_terms & body_terms))
+    official_host = any(
+        marker in url.lower()
+        for marker in (
+            ".gov.", ".gouv.", "legislation.", "official", "justice.",
+            "court", "parliament", "ejustice", "dol.", "ministry",
+        )
+    )
+    return official_host and overlap >= 2 and has_legal_overlap
+
+
+def _relevant_excerpt(value: str, question: str, limit: int) -> str:
+    """Keep only question-related passages when a supplied source is long."""
+    text = re.sub(r"[ \t]+", " ", str(value or "")).strip()
+    direct_terms = set(corpus_search.tokenize(question))
+    terms = set(corpus_search.tokenize(question, expand=True))
+    if not terms:
+        return ""
+    passages = re.split(r"(?<=[.!?؟])\s+|\n+", text)
+    if len(passages) == 1 and len(text) > limit:
+        passages = [text[start : start + 600] for start in range(0, len(text), 600)]
+    ranked: List[Tuple[int, int, str]] = []
+    for index, passage in enumerate(passages):
+        passage_terms = set(corpus_search.tokenize(passage, expand=True))
+        overlap = len(terms & passage_terms)
+        direct_overlap = len(direct_terms & passage_terms)
+        if direct_overlap or overlap >= 2 or (len(direct_terms) < 2 and overlap):
+            ranked.append((direct_overlap * 4 + overlap, index, passage))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    selected: List[Tuple[int, str]] = []
+    used = 0
+    for _score, index, passage in ranked:
+        remaining = limit - used
+        if remaining <= 0:
+            break
+        excerpt = passage[:remaining].strip()
+        if excerpt:
+            selected.append((index, excerpt))
+            used += len(excerpt) + 1
+    selected.sort(key=lambda item: item[0])
+    return "\n".join(passage for _index, passage in selected)
+
+
 def _llm_context(
     ranked: Sequence[Tuple[Dict[str, Any], int]],
     web_sources: Optional[Sequence[Dict[str, str]]] = None,
@@ -1983,6 +2060,7 @@ def _llm_context(
     deep: bool = False,
     provided_sources: Optional[Sequence[Dict[str, Any]]] = None,
     authority: Optional[Dict[str, Any]] = None,
+    question: str = "",
 ) -> str:
     blocks = []
     # A verified article of the named code outranks everything else: it is the
@@ -2001,20 +2079,27 @@ def _llm_context(
         for index, source in enumerate(provided_sources[:6], start=1):
             if budget <= 0:
                 break
-            title = _provided_title(source, lang)
-            body = str(source.get("text") or source.get("extract") or "").strip()
-            lines = [f"### Member source {index}: {title}"]
-            if source.get("url"):
-                lines.append(f"URL: {source['url']}")
+            source_text = str(source.get("text") or source.get("extract") or "").strip()
+            body = _relevant_excerpt(
+                source_text,
+                question,
+                min(4_000, budget),
+            )
+            lines = [f"### Member-provided excerpt {index}"]
             if not body:
-                lines.append(
-                    "Status: the link could not be read on this device. Do not pretend "
-                    "to have read it."
-                )
+                if source_text:
+                    lines.append(
+                        "Status: no relevant passage was found in this source for the "
+                        "question. Do not claim that it supports an answer."
+                    )
+                else:
+                    lines.append(
+                        "Status: the source text could not be read. Do not pretend to "
+                        "have read it."
+                    )
             else:
-                take = min(4_000, budget)
-                lines.append(body[:take])
-                budget -= len(body[:take])
+                lines.append(body)
+                budget -= len(body)
             blocks.append("\n".join(lines))
     # Speed: a normal answer only needs the two best entries, in the language
     # the member is using. Feeding three trilingual summaries on every turn
@@ -2055,7 +2140,7 @@ def _llm_context(
             "\n".join(
                 [
                     f"### Web source {index}: {source.get('title', '')}",
-                    f"Publisher: {source.get('source', 'web')} — {source.get('url', '')}",
+                    f"Publisher: {source.get('source', 'web')}",
                     str(source.get("extract") or "")[:900],
                 ]
             )
@@ -2163,8 +2248,10 @@ def _ostade_system_prompt(
             "'Web source' entries, those are fresh internet results fetched for this question: "
             "use them for facts that change and never say you have no internet access. Never "
             "invent article numbers, law numbers, deadlines, case names or URLs; say plainly "
-            "when a detail is uncertain or may have changed. For non-legal questions answer "
-            "from reliable knowledge. Cite the governing law, article or source for key claims. "
+            "when a detail is uncertain or may have changed. For legal questions, do not use "
+            "general model knowledge to fill gaps in the retrieved sources; say when the "
+            "evidence does not settle a point. For non-legal questions answer from reliable "
+            "knowledge. Cite the governing law, article or source for key claims. "
             "Finish with one short line: general orientation, not legal advice; verify the "
             "consolidated text in the Official Journal."
         )
@@ -2180,8 +2267,10 @@ def _ostade_system_prompt(
             "'Web source' entries, those are fresh internet results fetched for this question: "
             "use them for facts that change and never say you have no internet access. Never "
             "invent article numbers, law numbers, deadlines, case names or URLs; say plainly "
-            "when a detail is uncertain or may have changed. For non-legal questions answer "
-            "accurately and concisely from reliable knowledge. Cite the source you were given "
+            "when a detail is uncertain or may have changed. For legal questions, do not use "
+            "general model knowledge to fill gaps in the retrieved sources; say when the "
+            "evidence does not settle a point. For non-legal questions answer accurately and "
+            "concisely from reliable knowledge. Cite the source you were given "
             "for key claims. For legal answers finish with one short line: general orientation, "
             "not legal advice; verify the consolidated text in the Official Journal."
         )
@@ -2250,9 +2339,30 @@ def _clean_llm_text(text: str) -> str:
 
 
 def _apply_llm(target: Dict[str, Any], enhanced: Dict[str, Any], deep: bool = False) -> None:
-    target["answer"] = enhanced.get("text") or target.get("answer") or ""
+    target["provider"] = enhanced.get("provider") or ""
+    target["provider_label"] = enhanced.get("provider_label") or ""
+    if not enhanced.get("text"):
+        target["model_status"] = "failed"
+        target["model_error"] = enhanced.get("error") or (
+            "The selected AI provider returned no usable answer."
+        )
+        return
+    model_text = enhanced.get("text") or ""
+    source_answer = str(target.get("answer") or "").strip()
+    if source_answer and target.get("citations"):
+        explanation_heading = {
+            "ar": "شرح مبسّط",
+            "fr": "Explication en langage clair",
+            "en": "Plain-language explanation",
+        }.get(str(target.get("language") or "en"), "Plain-language explanation")
+        target["answer"] = (
+            f"{source_answer}\n\n**{explanation_heading}**\n\n{model_text}"
+        )
+    else:
+        target["answer"] = model_text or source_answer
     target["engine"] = "llm"
     target["model"] = enhanced.get("model") or ""
+    target["model_status"] = "used"
     # "I have not yet identified the legal issue" belongs to the no-match
     # fallback, not to a real model answer. When the law base matched nothing
     # but the model still answered, show no understanding line instead.
@@ -2284,6 +2394,25 @@ async def _emit_token(on_token, piece: str) -> None:
 
 def _llm_timeout() -> httpx.Timeout:
     return httpx.Timeout(max(20, int(settings.AGENT_LLM_TIMEOUT or 240)), connect=10.0)
+
+
+def _provider_failure(config: ProviderConfig, error: Exception) -> str:
+    """Return a useful provider error without exposing credentials or URLs."""
+    label = config.label or config.provider
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        if status in (401, 403):
+            return f"{label} rejected the API credentials (HTTP {status}). Check the key and provider settings."
+        if status == 429:
+            return f"{label} rate-limited the request (HTTP 429). Check the provider quota or try again later."
+        if status >= 500:
+            return f"{label} is temporarily unavailable (HTTP {status}). Try again later."
+        return f"{label} rejected the request (HTTP {status}). Check the model and provider settings."
+    if isinstance(error, httpx.TimeoutException):
+        return f"{label} did not respond before the request timed out."
+    if isinstance(error, httpx.RequestError):
+        return f"Could not reach {label}. Check your internet connection and provider availability."
+    return f"{label} returned an invalid response. Check the provider and model settings."
 
 
 # After a failed local probe, skip further probes for a few seconds instead of
@@ -2346,7 +2475,7 @@ async def _ask_openai(
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
-) -> str:
+) -> Tuple[str, Optional[str]]:
     """Any OpenAI-compatible ``/chat/completions`` endpoint."""
     url = config.base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
@@ -2408,9 +2537,11 @@ async def _ask_openai(
                 content = str(
                     (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
                 ).strip()
-    except Exception:
-        return ""
-    return content
+    except Exception as error:
+        return "", _provider_failure(config, error)
+    if not content:
+        return "", f"{config.label} returned an empty answer. Check the selected model and try again."
+    return content, None
 
 
 def _gemini_contents(turns: List[Dict[str, str]]) -> List[Dict[str, Any]]:
@@ -2444,13 +2575,13 @@ async def _ask_gemini(
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
-) -> str:
+) -> Tuple[str, Optional[str]]:
     """Google Gemini's native ``generateContent`` API."""
     base = config.base_url.rstrip("/")
     streaming = callable(on_token)
     action = "streamGenerateContent" if streaming else "generateContent"
     url = f"{base}/models/{quote(config.model, safe='')}:{action}"
-    params: Dict[str, str] = {"key": config.api_key}
+    headers = {"x-goog-api-key": config.api_key}
     if streaming:
         params["alt"] = "sse"
     payload = {
@@ -2468,7 +2599,7 @@ async def _ask_gemini(
             if streaming:
                 parts: List[str] = []
                 async with client.stream(
-                    "POST", url, params=params, json=payload
+                    "POST", url, json=payload, headers=headers
                 ) as response:
                     response.raise_for_status()
                     async for line in response.aiter_lines():
@@ -2488,12 +2619,14 @@ async def _ask_gemini(
                         await _emit_token(on_token, piece)
                 content = "".join(parts).strip()
             else:
-                response = await client.post(url, params=params, json=payload)
+                response = await client.post(url, json=payload, headers=headers)
                 response.raise_for_status()
                 content = _gemini_text(response.json()).strip()
-    except Exception:
-        return ""
-    return content
+    except Exception as error:
+        return "", _provider_failure(config, error)
+    if not content:
+        return "", f"{config.label} returned an empty answer. Check the selected model and try again."
+    return content, None
 
 
 def _claude_messages(turns: List[Dict[str, str]]) -> List[Dict[str, str]]:
@@ -2519,7 +2652,7 @@ async def _ask_claude(
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
-) -> str:
+) -> Tuple[str, Optional[str]]:
     """Anthropic's native ``/v1/messages`` API."""
     base = config.base_url.rstrip("/")
     if base.endswith("/v1"):
@@ -2579,9 +2712,11 @@ async def _ask_claude(
                     for block in blocks
                     if isinstance(block, dict) and block.get("type") == "text"
                 ).strip()
-    except Exception:
-        return ""
-    return content
+    except Exception as error:
+        return "", _provider_failure(config, error)
+    if not content:
+        return "", f"{config.label} returned an empty answer. Check the selected model and try again."
+    return content, None
 
 
 async def _ask_llm(
@@ -2608,13 +2743,67 @@ async def _ask_llm(
     if not config.ready:
         return None
     if not await _local_llm_available(config):
-        # The bundled server is not up (yet). Answer from the law base instead
-        # of waiting for the full request timeout.
-        return None
+        return {
+            "error": (
+                f"{config.label} is not responding. The answer below uses the "
+                "available legal sources only."
+            ),
+            "model": config.model or config.provider,
+            "provider": config.provider,
+            "provider_label": config.label,
+        }
     deep = str(mode or "normal").lower() in ("complex", "deep", "research", "dossier")
 
-    context = _llm_context(ranked, web_sources, lang, deep, provided_sources, authority)
+    restrict_transcript = bool(provided_sources) or not config.local
+    latest_question = (
+        member_sources.question_without_sources(question)
+        if restrict_transcript
+        else question.strip()
+    )
     resolved_text = (resolved or "").strip()
+    if restrict_transcript:
+        resolved_text = member_sources.question_without_sources(
+            resolved_text or question
+        )
+        if latest_question and latest_question.casefold() not in resolved_text.casefold():
+            resolved_text = "\n".join(
+                item for item in (resolved_text, latest_question) if item
+            )
+        if not resolved_text:
+            resolved_text = {
+                "ar": "اشرح المقتطفات ذات الصلة من المصدر المرفق.",
+                "fr": "Expliquez les extraits pertinents de la source fournie.",
+                "en": "Explain the relevant supplied source excerpts.",
+            }[lang]
+    effective_question = resolved_text or question
+    relevant_provided = any(
+        _relevant_excerpt(
+            str(source.get("text") or source.get("extract") or ""),
+            effective_question,
+            4_000,
+        )
+        for source in provided_sources or []
+    )
+    has_evidence = bool(ranked or web_sources or authority or relevant_provided)
+    if LEGAL_SIGNAL_RE.search(effective_question) and not has_evidence:
+        return {
+            "error": (
+                "No relevant legal source was retrieved, so the AI did not "
+                "generate a legal answer."
+            ),
+            "model": config.model or config.provider,
+            "provider": config.provider,
+            "provider_label": config.label,
+        }
+    context = _llm_context(
+        ranked,
+        web_sources,
+        lang,
+        deep,
+        provided_sources,
+        authority,
+        question=effective_question,
+    )
     topic_line = (
         f"Question with conversation context: {resolved_text}\n"
         if resolved_text and resolved_text != question.strip()
@@ -2623,12 +2812,12 @@ async def _ask_llm(
     source_rule = ""
     if authority:
         source_rule = (
-            "A verified article of the Algerian code the member cited is quoted below. "
-            "Lead with that article, quote its operative words faithfully, and explain "
-            "them in plain language. Do not substitute foreign law (for example the US "
-            "UCC) and do not invent an article number or wording. If the article is "
-            "repealed, say so first. Translate the quoted official wording into the "
-            "member's language before explaining it.\n"
+            "The validated statutory text below is the legal authority. Its exact wording "
+            "and citations are already shown separately by the app: do not rewrite or "
+            "repeat the quoted text, and do not introduce article numbers or sources that "
+            "are absent from the retrieved evidence. Explain only what the supplied text "
+            "supports in plain language. Do not substitute foreign law (for example the "
+            "US UCC). If the requested article is marked repealed, say so first.\n"
         )
     if provided_sources:
         source_rule = (
@@ -2641,38 +2830,47 @@ async def _ask_llm(
         f"{topic_line}"
         f"{source_rule}"
         f"Retrieved official context:\n{context or '(no strong match)'}\n\n"
-        f"Member's latest message:\n{question}"
+        f"Member's latest message:\n{latest_question or resolved_text}"
     )
 
     system = _ostade_system_prompt(lang, deep, jurisdiction)
     turns: List[Dict[str, str]] = []
-    # Speed: only the last few turns are needed to resolve follow-ups. Long
-    # histories inflate prompt processing on CPU far more than they help.
-    keep_turns = 4 if deep else 3
-    turn_chars = 1000 if deep else 500
-    for turn in _history_turns(history)[-keep_turns:]:
-        role = "assistant" if turn["role"] == "assistant" else "user"
-        text = str(turn.get("content") or "").strip()
-        if not text:
-            continue
-        if not turns and role != "user":
-            continue
-        turns.append({"role": role, "content": text[:turn_chars]})
+    # Hosted providers receive only the current, context-resolved question and
+    # retrieved evidence. Do not forward unrelated transcript turns or client
+    # data merely because it was present in the browser's conversation history.
+    if config.local:
+        keep_turns = 4 if deep else 3
+        turn_chars = 1000 if deep else 500
+        for turn in _history_turns(history)[-keep_turns:]:
+            role = "assistant" if turn["role"] == "assistant" else "user"
+            text = str(turn.get("content") or "").strip()
+            if not text:
+                continue
+            if not turns and role != "user":
+                continue
+            turns.append({"role": role, "content": text[:turn_chars]})
     turns.append({"role": "user", "content": user})
 
     if config.kind == "gemini":
-        content = await _ask_gemini(config, system, turns, deep, on_token)
+        content, error = await _ask_gemini(config, system, turns, deep, on_token)
     elif config.kind == "claude":
-        content = await _ask_claude(config, system, turns, deep, on_token)
+        content, error = await _ask_claude(config, system, turns, deep, on_token)
     else:
-        content = await _ask_openai(config, system, turns, deep, on_token)
+        content, error = await _ask_openai(config, system, turns, deep, on_token)
 
     content = _clean_llm_text(content)
     if len(content) < 20:
-        return None
+        return {
+            "error": error or f"{config.label} returned no usable answer.",
+            "model": config.model or config.provider,
+            "provider": config.provider,
+            "provider_label": config.label,
+        }
     return {
         "text": content,
         "model": config.model or config.provider,
+        "provider": config.provider,
+        "provider_label": config.label,
         "citations": [],
     }
 
@@ -2697,7 +2895,9 @@ async def _answer_question(
     deep = str(mode or "normal").lower() in ("complex", "deep", "research", "dossier")
     # Country named in the question wins over the country on the profile, which
     # wins over the default. Only Algeria has a curated base.
-    jurisdiction = jur.resolve(country, merged, asked)
+    # The merged sentence contains prior turns and must not carry an old country
+    # into a new subject. The current turn is authoritative, then the profile.
+    jurisdiction = jur.resolve(country, asked, asked)
     curated = bool(jurisdiction["curated"])
 
     # A URL, a pasted law text or an earlier attachment is primary context.
@@ -2724,8 +2924,19 @@ async def _answer_question(
     statute = None
     if curated and not provided_sources:
         statute = await legal_refs.lookup(
-            asked, lang, fast=fast, country=jurisdiction["code"]
+            merged if followup else asked,
+            lang,
+            fast=fast,
+            country=jurisdiction["code"],
         )
+
+    lookup_question = merged if followup else asked
+    exact_citation = None
+    if curated and not provided_sources:
+        try:
+            exact_citation = legal_refs.parse_citation(lookup_question)
+        except Exception:
+            exact_citation = None
 
     result = local_answer(merged, lang)
     result["question"] = asked
@@ -2745,7 +2956,20 @@ async def _answer_question(
 
     def _decorate(base: Dict[str, Any], with_notice: bool = True) -> Dict[str, Any]:
         """Attach the jurisdiction and label answers that have no curated base."""
+        provider_config = resolve_provider(agent)
         base["jurisdiction"] = jurisdiction
+        base.setdefault("provider", provider_config.provider)
+        base.setdefault("provider_label", provider_config.label)
+        base.setdefault(
+            "model_status",
+            "not_used" if provider_config.ready or provider_config.local else "not_configured",
+        )
+        if not provider_config.ready and provider_config.group == "cloud":
+            base["model_status"] = "not_configured"
+            base.setdefault(
+                "model_error",
+                f"{provider_config.label} is not configured. Add a valid API key in AI provider settings.",
+            )
         notice = (
             jur.answer_notice(
                 jurisdiction, lang, provided=bool(provided_sources)
@@ -2758,13 +2982,49 @@ async def _answer_question(
             base["answer"] = f"{notice}\n\n{body}".strip()
         return base
 
+    if exact_citation and not statute:
+        copy = {
+            "ar": "لم أجد المادة المطلوبة في النص المدمج المتاح. لا أستبدلها بمادة أخرى.",
+            "fr": "Je n'ai pas trouvé l'article demandé dans le texte consolidé disponible. Je ne le remplace pas par un autre article.",
+            "en": "I could not find the requested article in the available consolidated text. I am not substituting a different article.",
+        }
+        missing = {
+            "answer": copy[lang],
+            "question": asked,
+            "language": lang,
+            "followup": followup,
+            "jurisdiction": jurisdiction,
+            "engine": "none",
+            "understanding": "",
+            "topics": [],
+            "citations": [],
+            "actions": [],
+            "confidence": 0.0,
+            "confidence_level": "low",
+            "disclaimer": _t(lang, "general_disclaimer"),
+            "model_status": "not_used",
+            "model_error": (
+                "The exact article could not be validated; no topical substitute was shown."
+            ),
+        }
+        return _decorate(missing)
+
     # Full-corpus retrieval runs for every grounded Algerian question, not only
     # when no curated topic matched.  A topic or a procedure guide is useful
     # orientation, but the bundled article text is the authority and must be
     # allowed to win even when either was recognised.
-    search_text = member_sources.question_text(merged if followup else asked) or (
+    search_text = member_sources.question_without_sources(
         merged if followup else asked
     )
+    latest_search_text = member_sources.question_without_sources(asked)
+    if (
+        followup
+        and latest_search_text
+        and latest_search_text.casefold() not in search_text.casefold()
+    ):
+        search_text = "\n".join(
+            item for item in (search_text, latest_search_text) if item
+        )
     corpus_hits: List[Dict[str, Any]] = []
     if curated and not provided_sources and not statute:
         try:
@@ -2952,6 +3212,12 @@ async def _answer_question(
             sources = await _lookup_for_turn(
                 search, lang, fast, country=jurisdiction["code"]
             )
+        if not curated and not provided_sources:
+            sources = [
+                source
+                for source in sources
+                if _foreign_source_is_relevant(search, source, jurisdiction)
+            ]
         if sources:
             if deep:
                 base = _deep_general_answer(

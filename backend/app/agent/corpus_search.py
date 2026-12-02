@@ -131,6 +131,8 @@ _SYNONYMS = {
     # Family, property and commercial topics.
     "marriage": ("mariage", "زواج", "عقد الزواج", "conjoint", "epoux"),
     "mariage": ("زواج", "عقد الزواج", "conjoint", "epoux"),
+    "zwaj": ("marriage", "mariage", "زواج", "عقد الزواج"),
+    "zawaj": ("marriage", "mariage", "زواج", "عقد الزواج"),
     "divorce": ("طلاق", " khul", "conjoint", "epoux"),
     "inheritance": ("succession", "heritage", "testament", "ميراث", "تركة"),
     "succession": ("heritage", "testament", "ميراث", "تركة"),
@@ -373,16 +375,35 @@ def search(
     # for misspellings, the closest indexed token.  An article only has to
     # match one token per concept, so "projecats" still finds "projets".
     concept_groups: Dict[str, List[str]] = {}
+    synonym_keys = list(_SYNONYMS)
     for token in core:
         group = {token, stem(token)}
         for related in _SYNONYMS.get(token, ()):
             group.add(stem(related))
             group.add(related)
+        # Correct a small typo against known cross-language legal concepts as
+        # well as against corpus vocabulary (which is mostly French/Arabic).
+        # English words such as "marriage" may not appear in the articles
+        # themselves, so comparing only against the index misses them.
+        if len(token) >= 5 and token not in _SYNONYMS:
+            for alias in difflib.get_close_matches(
+                token, synonym_keys, n=2, cutoff=0.84
+            ):
+                group.add(alias)
+                group.add(stem(alias))
+                for related in _SYNONYMS[alias]:
+                    group.add(related)
+                    group.add(stem(related))
         if (token not in postings and stem(token) not in postings) and len(token) >= 5:
             for close in difflib.get_close_matches(token, all_tokens, n=3, cutoff=0.82):
                 group.add(close)
         concept_groups[token] = [item for item in group if item]
 
+    indexed_concepts = sum(
+        1
+        for group in concept_groups.values()
+        if any(postings.get(token) for token in group)
+    )
     scores: Dict[int, float] = {}
     concepts: Dict[int, int] = {}
     for group in concept_groups.values():
@@ -402,7 +423,7 @@ def search(
     if not scores:
         return []
 
-    minimum = 1 if law_keys or len(core) < 3 else 2
+    minimum = 1 if law_keys or indexed_concepts < 3 else 2
     results: List[Tuple[float, int]] = []
     for article_id, score in scores.items():
         if concepts[article_id] < minimum:
@@ -424,7 +445,7 @@ def search(
         )
         if not direct and not named_key:
             continue
-        if not named_key and not law_keys and len(core) >= 3 and direct < 2:
+        if not named_key and not law_keys and indexed_concepts >= 3 and direct < 2:
             continue
         lead_tokens = set(tokenize(text[:220]))
         for group in concept_groups.values():

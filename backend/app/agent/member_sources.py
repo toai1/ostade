@@ -149,6 +149,26 @@ def pasted_text(text: str) -> str:
     return ""
 
 
+def question_without_sources(text: str) -> str:
+    """Keep the member's prompt while excluding long pasted source material."""
+    value = question_text(text)
+    marker = _SOURCE_MARKERS.search(value)
+    if marker:
+        return value[: marker.start()].strip()
+    if not pasted_text(text):
+        return value
+    question_end = re.search(r"[?؟](?:[ \t]*\r?\n|$)", value)
+    if question_end and question_end.start() < 500:
+        return value[: question_end.end()].strip()
+    heading_end = re.search(r":(?:[ \t]*\r?\n|[ \t]+)", value)
+    if heading_end and heading_end.start() < 300:
+        return value[: heading_end.start()].strip()
+    lines = [line.strip() for line in value.splitlines() if line.strip()]
+    if len(lines) > 1 and len(lines[0]) <= 300:
+        return lines[0]
+    return ""
+
+
 def wants_saved_sources(text: str) -> bool:
     """True when the message probably refers to sources from an earlier turn."""
     value = str(text or "").strip()

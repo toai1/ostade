@@ -38,6 +38,16 @@ software**. The app probes the server's `/models` endpoint and fills the model
 list, so no exact model id has to be guessed. Only loopback and private-network
 addresses are probed.
 
+To use a hosted model, open **AI provider**, choose a cloud provider, enter its
+model and API key, then save. Choosing a cloud provider enables online answers;
+the current question, necessary context for a short follow-up, and relevant
+retrieved excerpts are sent to that provider. Ostade does not forward the whole
+chat transcript. Review the provider's privacy terms before including
+confidential client information. API keys are stored by the backend and are
+never included in answers. If the provider is unavailable, Ostade keeps the
+grounded source-only answer and shows why the model could not respond. The
+default remains local/offline operation.
+
 Ostade is offline-first but not offline-only. When a question is not covered by
 the curated Algerian-law base, it looks up public sources (DuckDuckGo and
 Wikipedia) and labels them as web sources. Successful lookups are saved to
