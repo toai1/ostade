@@ -1024,6 +1024,12 @@ FOLLOWUP_RE = re.compile(
     r"ماذا عن|ماذا لو|وإذا|واذا|واش|وكيف|وهل|و)\b",
     re.IGNORECASE,
 )
+CORRECTION_RE = re.compile(
+    r"\b(i meant|i mean|actually|correction|rather|instead|wrong|mistake|not .{0,30},)\b"
+    r"|^(no|non|pas)[,: ]"
+    r"|^(أنا قصدت|اقصد|قصدي|بل|لا بل|تصحيح|بالخطا|بالخطأ)",
+    re.IGNORECASE,
+)
 LEGAL_SIGNAL_RE = re.compile(
     r"\b(law|legal|rights?|contract|agreement|court|judge|lawyer|attorney|divorce|marriage|"
     r"inheritance|lease|rent|landlord|tenant|dismissal|fired|salary|wage|cheque|check|debt|"
@@ -1100,6 +1106,11 @@ def _merge_history(question: str, history: Optional[List[Dict[str, str]]]) -> st
     old subject does not contaminate the answer.
     """
     current = (question or "").strip()
+    # A self-correction is a new intent, not evidence that the previous topic
+    # should still constrain it.  Without this guard "I meant divorce" can
+    # inherit a marriage query and retrieve the wrong part of the corpus.
+    if CORRECTION_RE.search(current):
+        return current
     # A new exact citation is a complete, self-contained request. Never append
     # or replace it with an older article merely because "explain" or "it" is
     # present in the follow-up.
