@@ -16,7 +16,7 @@ os.environ.setdefault(
     "SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef"
 )
 
-from app.agent import corpus_search, engine, research  # noqa: E402
+from app.agent import corpus_search, engine, legal_refs, research  # noqa: E402
 from app.api import agent as agent_api  # noqa: E402
 
 
@@ -172,6 +172,65 @@ def test_self_corrections_reset_the_previous_topic():
         check(
             merged == correction,
             f"self-correction resets context: {safe}",
+        )
+
+
+def test_civil_code_exact_article_misspellings_and_followups():
+    cases = [
+        ("tell me about article 132 civil law what does it say", "132"),
+        ("aticle 130 civil law", "130"),
+        ("tell me about aricle 179 civil law what does it say", "179"),
+        ("article 446 commercial code", "446"),
+        ("artcle 7 family code", "7"),
+        ("aricle 56 planning and urban development law", "56"),
+        ("aticle 10 labour law", "10"),
+        ("المادة 132 من القانون المدني", "132"),
+    ]
+    for question, article_number in cases:
+        parsed = legal_refs.parse_citation(question)
+        check(
+            parsed is not None and parsed["article"] == article_number,
+            f"parses misspelled Civil Code citation {article_number}",
+        )
+        answer = asyncio.run(
+            engine.answer_question(
+                question,
+                language="en",
+                fast=True,
+                country="DZ",
+            )
+        )
+        check(answer.get("engine") == "statute", f"{article_number}: exact statute wins")
+        check(
+            any(
+                str(citation.get("title") or "").endswith(f"Article {article_number}")
+                for citation in answer.get("citations") or []
+            ),
+            f"{article_number}: exact article citation is retained",
+        )
+        history = [
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": str(answer.get("answer") or "")},
+        ]
+        followup = asyncio.run(
+            engine.answer_question(
+                "Explain it",
+                language="en",
+                history=history,
+                fast=True,
+                country="DZ",
+            )
+        )
+        check(
+            followup.get("engine") == "statute",
+            f"{article_number}: Explain it stays on the exact article",
+        )
+        check(
+            any(
+                str(citation.get("title") or "").endswith(f"Article {article_number}")
+                for citation in followup.get("citations") or []
+            ),
+            f"{article_number}: follow-up retains the same article",
         )
 
 

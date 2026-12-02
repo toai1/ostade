@@ -291,7 +291,7 @@ def build_electron(target: str, arch: str) -> None:
         if (
             target == "linux"
             and arch == "arm64"
-            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+            and os.environ.get("GITHUB_EVENT_NAME") in ("pull_request", "workflow_dispatch")
         ):
             print(
                 "Skipping Linux ARM64 Electron packaging for pull-request CI: "
@@ -311,13 +311,13 @@ def build_electron(target: str, arch: str) -> None:
         ]
         if (
             target == "macos"
-            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+            and os.environ.get("GITHUB_EVENT_NAME") in ("pull_request", "workflow_dispatch")
         ):
             command.extend(["-c.mac.target=zip"])
         # NSIS cannot embed the optional model on Windows (see below), so it is
         # deliberately excluded from the NSIS build by hiding the folder.
         env = os.environ.copy()
-        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        if os.environ.get("GITHUB_EVENT_NAME") in ("pull_request", "workflow_dispatch"):
             for name in (
                 "CSC_LINK",
                 "CSC_KEY_PASSWORD",
