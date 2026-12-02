@@ -2,6 +2,7 @@
   "name": "ostade-desktop",
   "version": "1.1.0",
   "description": "Ostade - the private network for lawyers",
+  "homepage": "https://github.com/toai1/ostade",
   "main": "main.js",
   "author": {
     "name": "Ostade",

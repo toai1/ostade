@@ -299,6 +299,11 @@ def build_electron(target: str, arch: str) -> None:
             "--publish",
             "never",
         ]
+        if (
+            target == "macos"
+            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        ):
+            command.extend(["-c.mac.target=zip"])
         # NSIS cannot embed the optional model on Windows (see below), so it is
         # deliberately excluded from the NSIS build by hiding the folder.
         env = os.environ.copy()
