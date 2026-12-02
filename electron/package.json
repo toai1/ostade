@@ -3,6 +3,10 @@
   "version": "1.1.0",
   "description": "Ostade - the private network for lawyers",
   "homepage": "https://github.com/toai1/ostade",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/toai1/ostade.git"
+  },
   "main": "main.js",
   "author": {
     "name": "Ostade",
@@ -63,6 +67,7 @@
     ],
     "win": {
       "icon": "icon.ico",
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
