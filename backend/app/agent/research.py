@@ -765,7 +765,7 @@ def _sentences(text: str, limit: int = 40) -> List[str]:
     result: List[str] = []
     for part in parts:
         part = part.strip(" -–—•\t")
-        if 60 <= len(part) <= 700:
+        if 20 <= len(part) <= 700:
             result.append(part)
         if len(result) >= limit:
             break
@@ -901,7 +901,13 @@ def _source_label(source: Dict[str, Any], lang: str) -> str:
     return str(source.get("source_name") or source.get("domain") or "")
 
 
-def _relevant_text(question: str, text: str, limit: int = 2200, max_lines: int = 8) -> str:
+def _relevant_text(
+    question: str,
+    text: str,
+    limit: int = 2200,
+    max_lines: int = 8,
+    allow_fallback: bool = True,
+) -> str:
     """Pick the sentences of ``text`` that actually mention the question.
 
     The beginning of a gazette PDF is a cover page, so sending the first N
@@ -920,7 +926,7 @@ def _relevant_text(question: str, text: str, limit: int = 2200, max_lines: int =
         if hits:
             scored.append((hits, -index, sentence))
     if not scored:
-        return _trim(text, limit)
+        return _trim(text, limit) if allow_fallback else ""
     scored.sort(reverse=True)
     picked: List[str] = []
     for _hits, _order, sentence in scored[:max_lines]:
@@ -950,7 +956,8 @@ def _extractive_answer(
     if dossiers:
         lines.append("")
         lines.append(f"### {copy['per_source']}")
-        for index, source in enumerate(dossiers, start=1):
+        for fallback_index, source in enumerate(dossiers, start=1):
+            index = int(source.get("index") or fallback_index)
             label = _source_label(source, lang)
             tag = f" ({copy['official_tag']})" if source.get("official") else ""
             lines.append(f"**{index}. {label}{tag} — {source.get('title') or source.get('url')}**")
@@ -1013,7 +1020,8 @@ def _research_prompt(
     )
     blocks: List[str] = []
     used = 0
-    for index, source in enumerate(dossiers, start=1):
+    for fallback_index, source in enumerate(dossiers, start=1):
+        index = int(source.get("index") or fallback_index)
         label = _source_label(source, lang)
         kind = (
             "member-provided"
@@ -1024,16 +1032,23 @@ def _research_prompt(
                 else ("official" if source.get("official") else "reference")
             )
         )
-        body = _relevant_text(
-            question, source.get("text") or source.get("excerpt") or "", 3800, 14
-        )
+        body = str(source.get("model_excerpt") or "").strip()
+        if not body:
+            body = _relevant_text(
+                question,
+                source.get("text") or source.get("excerpt") or "",
+                3800,
+                14,
+                allow_fallback=False,
+            )
         if not body:
             continue
-        block = (
-            f"[{index}] {label} ({kind}) — {source.get('title') or ''}\n"
-            f"URL: {source.get('url') or ''}\n"
-            f"{body}"
+        source_label = (
+            f"[{index}] Member-provided excerpt ({kind})"
+            if source.get("member")
+            else f"[{index}] {label} ({kind}) — {source.get('title') or ''}"
         )
+        block = f"{source_label}\n{body}"
         if used + len(block) > MAX_PROMPT_CHARS:
             break
         used += len(block)
@@ -1053,10 +1068,11 @@ async def _synthesize(
     agent: Optional[Dict[str, Any]],
     on_token,
     jurisdiction: Optional[Dict[str, Any]] = None,
-) -> Tuple[str, str, str]:
+) -> Tuple[str, str, str, Optional[str]]:
     """Ask the configured model for the final dossier.
 
-    Returns ``(text, provider, model)``; text is empty when no model is ready.
+    Returns ``(text, provider, model, error)``; text is empty when synthesis
+    fails or no model is ready.
     """
     try:
         from app.agent.engine import (
@@ -1064,31 +1080,71 @@ async def _synthesize(
             _ask_gemini,
             _ask_openai,
             _clean_llm_text,
-            _llm_ready,
+            _provider_failure,
         )
         from app.agent.providers import resolve_provider
     except Exception:
-        return "", "", ""
-    if not _llm_ready(agent):
-        return "", "", ""
+        return "", "", "", None
     config = resolve_provider(agent)
     if not config.ready:
-        return "", "", ""
-    system, user = _research_prompt(question, lang, dossiers, jurisdiction)
+        error = (
+            f"{config.label} is not configured. Add a valid API key in AI provider settings."
+            if config.group == "cloud"
+            else None
+        )
+        return "", config.provider, config.model, error
+    prompt_question = member_sources.question_without_sources(question)
+    if not prompt_question:
+        prompt_question = {
+            "ar": "حلّل المقتطفات ذات الصلة من المصادر المقدّمة.",
+            "fr": "Analysez les extraits pertinents des sources fournies.",
+            "en": "Analyze the relevant supplied source excerpts.",
+        }[lang]
+    relevant_dossiers: List[Dict[str, Any]] = []
+    for source in dossiers:
+        text = str(source.get("text") or source.get("excerpt") or "")
+        excerpt = (
+            _trim(text, 3_800)
+            if source.get("statute")
+            else _relevant_text(
+                prompt_question, text, 3_800, 14, allow_fallback=False
+            )
+        )
+        if excerpt:
+            entry = dict(source)
+            entry["model_excerpt"] = excerpt
+            relevant_dossiers.append(entry)
+    if not relevant_dossiers:
+        return (
+            "",
+            config.provider,
+            config.model,
+            "No relevant source text was retrieved; the dossier remains source-only.",
+        )
+    system, user = _research_prompt(
+        prompt_question, lang, relevant_dossiers, jurisdiction
+    )
     turns = [{"role": "user", "content": user}]
     try:
         if config.kind == "gemini":
-            text = await _ask_gemini(config, system, turns, True, on_token)
+            text, error = await _ask_gemini(config, system, turns, True, on_token)
         elif config.kind == "claude":
-            text = await _ask_claude(config, system, turns, True, on_token)
+            text, error = await _ask_claude(config, system, turns, True, on_token)
         else:
-            text = await _ask_openai(config, system, turns, True, on_token)
-    except Exception:
-        return "", config.provider, config.model
+            text, error = await _ask_openai(config, system, turns, True, on_token)
+    except Exception as failure:
+        return "", config.provider, config.model, _provider_failure(config, failure)
+    if error:
+        return "", config.provider, config.model, error
     text = _clean_llm_text(text)
     if len(text) < 80:
-        return "", config.provider, config.model
-    return text, config.provider, config.model
+        return (
+            "",
+            config.provider,
+            config.model,
+            f"{config.label} returned no usable research answer.",
+        )
+    return text, config.provider, config.model, None
 
 
 async def _local_fallback_answer(question: str, lang: str) -> str:
@@ -1157,11 +1213,7 @@ async def run_research(
         for item in provided
         if item.get("url")
     }
-    search_text = member_sources.question_text(asked).strip()
-    if not search_text:
-        search_text = " ".join(
-            str(item.get("title") or "") for item in provided
-        ).strip()[:300]
+    search_text = member_sources.question_without_sources(asked).strip()
 
     # 0b. An exact citation is resolved from the consolidated code itself. This
     # is the primary source of the dossier and it works offline.
@@ -1344,18 +1396,15 @@ async def run_research(
 
     # 4. Model synthesis (streamed when supported).
     await send("status", step="analyzing", message="analyzing", sources=len(dossiers))
-    streamed_parts: List[str] = []
-
     async def on_token(piece: str) -> None:
         if not piece:
             return
-        streamed_parts.append(piece)
         await send("token", text=piece)
 
-    synthesised, provider, model = await _synthesize(
+    synthesised, provider, model, model_error = await _synthesize(
         asked, lang, dossiers, agent, on_token, jurisdiction
     )
-    answer = synthesised or "".join(streamed_parts).strip() or fallback
+    answer = synthesised or fallback
     if not answer:
         answer = _COPY[lang]["empty"]
     notice = jur.answer_notice(jurisdiction, lang, provided=bool(provided))
@@ -1421,6 +1470,8 @@ async def run_research(
         "stats": stats,
         "search_results": results[:MAX_RESULTS],
     }
+    if model_error:
+        dossier["model_error"] = model_error
     save_dossier(dossier)
     await send("final", result=dossier)
     return dossier

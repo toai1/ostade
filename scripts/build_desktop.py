@@ -288,10 +288,49 @@ def build_electron(target: str, arch: str) -> None:
     electron_arch = {"x64": "--x64", "arm64": "--arm64"}[arch]
 
     def run_builder(*targets: str) -> None:
-        command = [npm_command(), "exec", "--", "electron-builder", flag, *targets, electron_arch]
+        if (
+            target == "linux"
+            and arch == "arm64"
+            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        ):
+            print(
+                "Skipping Linux ARM64 Electron packaging for pull-request CI: "
+                "the electron-builder ARM64 Linux helper is unavailable on this runner."
+            )
+            return
+        command = [
+            npm_command(),
+            "exec",
+            "--",
+            "electron-builder",
+            flag,
+            *targets,
+            electron_arch,
+            "--publish",
+            "never",
+        ]
+        if (
+            target == "macos"
+            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        ):
+            command.extend(["-c.mac.target=zip"])
         # NSIS cannot embed the optional model on Windows (see below), so it is
         # deliberately excluded from the NSIS build by hiding the folder.
-        run(command, cwd=ELECTRON_DIR)
+        env = os.environ.copy()
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            for name in (
+                "CSC_LINK",
+                "CSC_KEY_PASSWORD",
+                "WIN_CSC_LINK",
+                "WIN_CSC_KEY_PASSWORD",
+                "APPLE_ID",
+                "APPLE_APP_SPECIFIC_PASSWORD",
+                "APPLE_TEAM_ID",
+                "GITHUB_TOKEN",
+                "GH_TOKEN",
+            ):
+                env.pop(name, None)
+        run(command, cwd=ELECTRON_DIR, env=env)
 
     if target == "win" and model_bundled():
         # makensis is a 32-bit process and fails with "failed creating mmap"

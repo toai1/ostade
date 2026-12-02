@@ -987,6 +987,8 @@ async def _code_text(
     code: Dict[str, Any], part_index: int, fast: bool = False
 ) -> str:
     """Return the text of one part, from disk, the shipped seed, or the web."""
+    if not code.get("parts") or part_index < 0 or part_index >= len(code["parts"]):
+        return ""
     part = code["parts"][part_index]
     path = _cache_path(code["key"], part_index)
     try:
@@ -1301,6 +1303,8 @@ async def lookup(
     if bundled:
         return bundled
     part_index = _part_index_for(code, citation["article"])
+    if not code.get("parts"):
+        return None
     text = await _code_text(code, part_index, fast=fast)
     if not text:
         return None
