@@ -31,7 +31,7 @@ so leaving Ostade running does not pin 2-3 GB of RAM or all CPU cores. See
 [docs/BUILD_CROSS_PLATFORM.md#performance-and-resource-use](docs/BUILD_CROSS_PLATFORM.md#performance-and-resource-use).
 
 The bundled weights are presented in the app as **Ostade Core 4B** (the model
-file keeps its upstream `qwen3-4b` name so existing installs keep working).
+file keeps its upstream `ostade core 4b` name so existing installs keep working).
 Members can also point Ostade at a model server on their own computer — Ollama,
 LM Studio, llama.cpp, vLLM, Jan or KoboldCpp — from **AI provider → Local
 software**. The app probes the server's `/models` endpoint and fills the model
