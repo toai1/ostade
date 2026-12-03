@@ -48,12 +48,7 @@ never included in answers. If the provider is unavailable, Ostade keeps the
 grounded source-only answer and shows why the model could not respond. The
 default remains local/offline operation.
 
-Ostade is offline-first but not offline-only. When a question is not covered by
-the curated Algerian-law base, it looks up public sources (DuckDuckGo and
-Wikipedia) and labels them as web sources. Successful lookups are saved to
-`data/ostade_web_cache.json` (30-day TTL, 400 entries) next to the database —
-`%APPDATA%\Ostade\data` in the desktop app — so repeated and follow-up questions
-are answered instantly, and stale results are reused when the network is down.
+
 
 Build instructions, signing/notarization and the CI matrix are in
 [docs/BUILD_CROSS_PLATFORM.md](docs/BUILD_CROSS_PLATFORM.md). For a Windows
