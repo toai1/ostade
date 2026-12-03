@@ -22,7 +22,7 @@ from app.agent import jurisdiction as jur
 from app.agent import legal_refs
 from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
-from app.agent.providers import PROVIDERS, catalog, resolve_provider
+from app.agent.providers import PROVIDERS, catalog, provider_for_key, resolve_provider
 from app.agent import research as research_engine
 from app.agent import sources as source_catalog
 from app.agent.speech import (
@@ -613,12 +613,29 @@ async def save_agent_settings(
         db.add(row)
 
     previous = (row.provider or "").strip().lower()
+
+    # A pasted key may belong to a different catalogue entry than the one the
+    # member selected (most often a Groq ``gsk_`` key in the xAI Grok field).
+    # Store it where it belongs and switch, instead of failing later with HTTP 400.
+    redirected = False
+    if payload.api_key:
+        detected = provider_for_key(payload.api_key.strip())
+        if detected and detected != provider and detected in PROVIDERS:
+            provider = detected
+            redirected = True
     switched = bool(previous) and previous != provider
 
     row.provider = provider
     if payload.api_key is not None:
         keys = _load_keys(row)
         key = payload.api_key.strip()
+        stale = [
+            name
+            for name, value in keys.items()
+            if value and value.strip() == key and name != provider
+        ]
+        for name in stale:
+            keys.pop(name, None)
         if key:
             keys[provider] = key
         else:
@@ -627,14 +644,22 @@ async def save_agent_settings(
     # ``base_url`` and ``model`` are provider-specific. When the member switches
     # provider without sending new values, drop the old ones so the catalogue
     # defaults apply instead of leaking, say, a Gemini model id into OpenAI.
-    if payload.base_url is not None:
-        row.base_url = _clean_base_url(payload.base_url)
-    elif switched:
+    # A redirected key also carried the old provider's base URL and model in
+    # the form (the UI always sends both). Drop them so the detected provider's
+    # catalogue defaults apply; keeping "api.x.ai" + "grok-3-mini" under Groq
+    # would fail exactly like the wrong key did.
+    if redirected:
         row.base_url = ""
-    if payload.model is not None:
-        row.model = payload.model.strip()
-    elif switched:
         row.model = ""
+    else:
+        if payload.base_url is not None:
+            row.base_url = _clean_base_url(payload.base_url)
+        elif switched:
+            row.base_url = ""
+        if payload.model is not None:
+            row.model = payload.model.strip()
+        elif switched:
+            row.model = ""
 
     if provider == "custom" and (not row.base_url or not row.model):
         raise HTTPException(

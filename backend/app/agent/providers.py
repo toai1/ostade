@@ -91,7 +91,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "local": False,
         "group": "cloud",
         "docs": "https://console.x.ai/",
-        "hint": "Create a key in the xAI console.",
+        "hint": "Create a key in the xAI console. Keys start with xai-.",
+        "key_prefixes": ["xai-"],
     },
     "deepseek": {
         "label": "DeepSeek",
@@ -175,17 +176,19 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "Groq",
         "kind": "openai",
         "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
+        "default_model": "qwen/qwen3.8-27b",
         "models": [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "mixtral-8x7b-32768",
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "allam-2-7b",
         ],
         "requires_key": True,
         "local": False,
         "group": "cloud",
         "docs": "https://console.groq.com/keys",
-        "hint": "Very fast inference; create a key in the Groq console.",
+        "hint": "Very fast inference; create a key in the Groq console. Keys start with gsk_.",
+        "key_prefixes": ["gsk_"],
     },
     "together": {
         "label": "Together AI",
@@ -342,6 +345,38 @@ def _clean(value: Any) -> str:
     return str(value or "").strip()
 
 
+# Unambiguous key prefixes, used to route a pasted key to the service it
+# actually belongs to. xAI keys start with ``xai-`` while Groq keys start with
+# ``gsk_``; members frequently paste a Groq key into the xAI field, which the
+# vendor then rejects with a bare HTTP 400.
+KEY_PREFIX_PROVIDERS: Dict[str, str] = {
+    "gsk_": "groq",
+    "xai-": "grok",
+    "sk-ant-": "claude",
+    "sk-or-": "openrouter",
+    "AIza": "gemini",
+}
+
+
+def provider_for_key(key: str) -> str:
+    """Best guess at the catalogue provider a raw API key belongs to."""
+    value = _clean(key)
+    if not value:
+        return ""
+    for prefix, provider in KEY_PREFIX_PROVIDERS.items():
+        if value.startswith(prefix):
+            return provider
+    return ""
+
+
+def _key_for(provider: str, override: Dict[str, Any]) -> str:
+    """The key that would be sent to ``provider`` for this request."""
+    if provider == "local":
+        return _clean(override.get("api_key")) or _setting("AGENT_LLM_API_KEY")
+    return _clean(override.get("api_key")) or _setting(f"AGENT_{provider.upper()}_API_KEY")
+
+
+
 def catalog() -> List[Dict[str, Any]]:
     """Serialisable catalogue for the settings screen."""
     items: List[Dict[str, Any]] = []
@@ -382,6 +417,16 @@ def resolve_provider(override: Optional[Dict[str, Any]] = None) -> ProviderConfi
         provider = (settings.AGENT_LLM_PROVIDER or "local").strip().lower()
     if provider not in PROVIDERS:
         provider = "local"
+
+    # Route a key that clearly belongs to another hosted vendor. This is the
+    # difference between a useful answer and "HTTP 400" when, for example, a
+    # Groq key (gsk_...) was saved in the xAI field.
+    routed = ""
+    if provider != "local":
+        detected = provider_for_key(_key_for(provider, override))
+        if detected and detected != provider and detected in PROVIDERS:
+            routed = provider
+            provider = detected
     meta = PROVIDERS[provider]
 
     if provider == "local":
@@ -406,17 +451,28 @@ def resolve_provider(override: Optional[Dict[str, Any]] = None) -> ProviderConfi
         )
 
     prefix = f"AGENT_{provider.upper()}"
-    base = (
-        _clean(override.get("base_url"))
-        or _setting(f"{prefix}_BASE_URL", str(meta.get("base_url") or ""))
-        or str(meta.get("base_url") or "")
-    )
-    key = _clean(override.get("api_key")) or _setting(f"{prefix}_API_KEY")
-    model = (
-        _clean(override.get("model"))
-        or _setting(f"{prefix}_MODEL")
-        or str(meta.get("default_model") or "")
-    )
+    if routed:
+        # The saved base URL and model describe the *other* vendor, so they
+        # cannot be reused. Keep a model that the new provider actually lists.
+        saved_model = _clean(override.get("model"))
+        model = saved_model if saved_model in (meta.get("models") or []) else str(meta.get("default_model") or "")
+        base = str(meta.get("base_url") or "")
+    else:
+        base = (
+            _clean(override.get("base_url"))
+            or _setting(f"{prefix}_BASE_URL", str(meta.get("base_url") or ""))
+            or str(meta.get("base_url") or "")
+        )
+        model = (
+            _clean(override.get("model"))
+            or _setting(f"{prefix}_MODEL")
+            or str(meta.get("default_model") or "")
+        )
+    key = _key_for(provider, override)
+    if routed and key:
+        # A key was saved for the requested provider only; do not silently
+        # borrow another vendor's server key after the switch.
+        key = _clean(override.get("api_key")) or key
     return ProviderConfig(
         provider=provider,
         kind=str(meta["kind"]),

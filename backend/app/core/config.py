@@ -150,6 +150,11 @@ class Settings(BaseSettings):
     AGENT_LLM_CTX_SIZE: int = 8192
     AGENT_LLM_THREAD_COUNT: int = 4
     AGENT_LLM_TIMEOUT: int = 420
+    # Let the assistant call Ostade's own retrieval tools (corpus search,
+    # exact article, citation check, OCR'd uploads, web search) before it
+    # writes the answer. Hosted OpenAI-compatible providers only.
+    AGENT_TOOLS_ENABLED: bool = True
+    AGENT_TOOLS_MAX_ROUNDS: int = 2
 
     # --- OpenAI / OpenAI-compatible ---
     AGENT_OPENAI_API_KEY: str = ""
@@ -204,7 +209,7 @@ class Settings(BaseSettings):
     # --- Groq ---
     AGENT_GROQ_API_KEY: str = ""
     AGENT_GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    AGENT_GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    AGENT_GROQ_MODEL: str = "qwen/qwen3.8-27b"
 
     # --- Together AI ---
     AGENT_TOGETHER_API_KEY: str = ""
@@ -343,25 +348,30 @@ class Settings(BaseSettings):
                     if os.path.isfile(os.path.join(cand, "pdfinfo")):
                         self.POPPLER_PATH = os.path.dirname(cand)
                         break
-            if not self.TESSERACT_PATH:
-                tesseract_candidates = [
-                    shutil.which("tesseract") or "",
-                    "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
-                    "/opt/homebrew/bin/tesseract",
-                    "/usr/local/bin/tesseract",
-                    "/usr/bin/tesseract",
-                    os.path.join(base_dir, "tesseract", "tesseract.exe"),
-                    os.path.join(base_dir, "tesseract", "tesseract"),
-                ]
-                for cand in tesseract_candidates:
-                    if cand and os.path.isfile(cand):
-                        self.TESSERACT_PATH = cand
-                        break
         else:
             if not self.UPLOAD_DIR:
                 self.UPLOAD_DIR = "./uploads"
             if not self.PROCESSED_DIR:
                 self.PROCESSED_DIR = "./processed"
+        # OCR must work in every mode, not just the packaged desktop app: the
+        # server build and development runs analyse scans too. Prefer an
+        # operator setting, then the bundled engine next to the backend, then a
+        # system install.
+        if not self.TESSERACT_PATH:
+            tesseract_base = _base_dir()
+            tesseract_candidates = [
+                shutil.which("tesseract") or "",
+                os.path.join(tesseract_base, "tesseract", "tesseract.exe"),
+                os.path.join(tesseract_base, "tesseract", "tesseract"),
+                "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+                "/opt/homebrew/bin/tesseract",
+                "/usr/local/bin/tesseract",
+                "/usr/bin/tesseract",
+            ]
+            for cand in tesseract_candidates:
+                if cand and os.path.isfile(cand):
+                    self.TESSERACT_PATH = cand
+                    break
         self._load_agent_config_from_file()
         self._enforce_server_safety()
 

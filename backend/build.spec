@@ -31,7 +31,7 @@ if sys.platform == "win32":
 
 # Optional data shipped next to the backend (seed database, OCR data, ...).
 extra_datas = []
-for folder in ("seed", "tessdata", "ocr"):
+for folder in ("seed", "tessdata", "ocr", "tesseract"):
     if os.path.isdir(folder):
         extra_datas.append((folder, folder))
 

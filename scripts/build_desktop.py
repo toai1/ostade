@@ -171,8 +171,9 @@ def build_backend() -> None:
     else:
         shutil.copy2(binary, BACKEND_DIST / binary_name)
 
-    # The app looks for the seed database and OCR data next to the executable.
-    for folder in ("seed", "tessdata", "ocr"):
+    # The app looks for the seed database and the OCR engine + language data
+    # next to the executable.
+    for folder in ("seed", "tessdata", "ocr", "tesseract"):
         source = BACKEND_DIR / folder
         if source.is_dir():
             shutil.copytree(source, BACKEND_DIST / folder, dirs_exist_ok=True)
