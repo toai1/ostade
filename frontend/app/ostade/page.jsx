@@ -672,8 +672,40 @@ const SAMPLE_FALLBACK = {
 
 const isArabic = (lang) => lang === 'ar'
 
+// Provider-settings strings added after the original copy blocks. Keeping them
+// here avoids touching every language object for small, test-related labels.
+const PROVIDER_EXTRA_COPY = {
+  en: {
+    providerKeyMissing: 'Paste the key or save this provider with one first.',
+    testProvider: 'Test connection',
+    testingProvider: 'Testing...',
+    providerTested: 'Connection works.',
+    testFailed: 'Connection failed.',
+    providerKeyPrefix: 'Keys for this provider usually start with',
+  },
+  fr: {
+    providerKeyMissing: "Collez la clé ou enregistrez-en une pour ce fournisseur d'abord.",
+    testProvider: 'Tester la connexion',
+    testingProvider: 'Test en cours...',
+    providerTested: 'La connexion fonctionne.',
+    testFailed: 'Échec de la connexion.',
+    providerKeyPrefix: 'Les clés de ce fournisseur commencent souvent par',
+  },
+  ar: {
+    providerKeyMissing: 'ألصق المفتاح أو احفظ مفتاحاً لهذا المزود أولاً.',
+    testProvider: 'اختبار الاتصال',
+    testingProvider: 'جارٍ الاختبار...',
+    providerTested: 'الاتصال يعمل.',
+    testFailed: 'فشل الاتصال.',
+    providerKeyPrefix: 'عادةً تبدأ مفاتيح هذا المزود بـ',
+  },
+}
+
 function copyFor(lang) {
-  return COPY[lang] || COPY.en
+  return {
+    ...(COPY[lang] || COPY.en),
+    ...(PROVIDER_EXTRA_COPY[lang] || PROVIDER_EXTRA_COPY.en),
+  }
 }
 
 function historyFromMessages(messages) {
@@ -3344,6 +3376,8 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
   const [detected, setDetected] = useState([])
   const [detecting, setDetecting] = useState(false)
   const [detectError, setDetectError] = useState('')
+  const [testing, setTesting] = useState(false)
+  const [keyDrafts, setKeyDrafts] = useState({})
 
   useEffect(() => {
     if (!open) return
@@ -3356,6 +3390,8 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
     setNotice('')
     setDetected([])
     setDetectError('')
+    setTesting(false)
+    setKeyDrafts({})
     // Only reset when the dialog opens; saving must not wipe the success note.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -3364,15 +3400,26 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
 
   const meta = (providers || []).find((item) => item.id === provider) || null
   const current = settings?.provider === provider
-  const canDetect = Boolean(meta && provider !== 'local' && (meta.local || provider === 'custom'))
+  const savedKeyProviders = Array.isArray(settings?.saved_key_providers)
+    ? settings.saved_key_providers
+    : []
+  const hasSavedKey =
+    savedKeyProviders.includes(provider) ||
+    (current && Boolean(settings?.saved_key)) ||
+    (current && Boolean(settings?.using_server_key))
+  // Every provider can list models: OpenAI-compatible vendors through
+  // /models, Claude and Gemini through their native model APIs.
+  const canDetect = Boolean(meta && provider !== 'local')
   const modelOptions = Array.from(new Set([...(meta?.models || []), ...detected]))
 
   const choose = (id) => {
     const next = (providers || []).find((item) => item.id === id) || null
+    // Keep a pasted key per provider while the member compares services.
+    setKeyDrafts((drafts) => ({ ...drafts, [provider]: apiKey }))
     setProvider(id)
     setModel(next?.default_model || '')
     setBaseUrl(next?.default_base_url || '')
-    setApiKey('')
+    setApiKey(keyDrafts[id] || '')
     setError('')
     setNotice('')
     setDetected([])
@@ -3389,7 +3436,9 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
     setDetectError('')
     setDetected([])
     try {
-      const data = await api(`/api/agent/local-models?base_url=${encodeURIComponent(target)}`)
+      const body = { provider, base_url: target, model: model.trim() }
+      if (apiKey.trim()) body.api_key = apiKey.trim()
+      const data = await api('/api/agent/models', { method: 'POST', body })
       const models = Array.isArray(data?.models) ? data.models : []
       setDetected(models)
       if (models.length && (!model.trim() || !models.includes(model.trim()))) {
@@ -3405,6 +3454,34 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
     }
   }
 
+  const testConnection = async () => {
+    if (!model.trim()) {
+      setError(c.providerRequired)
+      return
+    }
+    if (meta?.requires_key && !apiKey.trim() && !hasSavedKey) {
+      setError(c.providerKeyMissing)
+      return
+    }
+    setTesting(true)
+    setError('')
+    setNotice('')
+    try {
+      const body = { provider, model: model.trim(), base_url: baseUrl.trim() }
+      if (apiKey.trim()) body.api_key = apiKey.trim()
+      const data = await api('/api/agent/test', { method: 'POST', body })
+      if (data?.ok) {
+        setNotice(data.message || c.providerTested)
+      } else {
+        setError(data?.error || c.testFailed)
+      }
+    } catch (err) {
+      setError(err.message || c.testFailed)
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const save = async () => {
     if (!model.trim()) {
       setError(c.providerRequired)
@@ -3412,6 +3489,10 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
     }
     if (provider === 'custom' && (!baseUrl.trim() || !model.trim())) {
       setError(c.providerCustomRequired)
+      return
+    }
+    if (meta?.requires_key && !apiKey.trim() && !hasSavedKey) {
+      setError(c.providerKeyMissing)
       return
     }
     setSaving(true)
@@ -3423,6 +3504,7 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
       const data = await api('/api/agent/settings', { method: 'PUT', body })
       onSaved(data)
       setApiKey('')
+      setKeyDrafts((drafts) => ({ ...drafts, [provider]: '' }))
       setNotice(c.providerSaved)
     } catch (err) {
       setError(err.message || c.actionError)
@@ -3442,6 +3524,7 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
       setModel(data.model)
       setBaseUrl(data.base_url)
       setApiKey('')
+      setKeyDrafts({})
       setNotice(c.providerResetDone)
     } catch (err) {
       setError(err.message || c.actionError)
@@ -3599,6 +3682,11 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
               {current && settings?.using_server_key ? (
                 <p className="mt-1 text-[10px] text-emerald-600">{c.providerServerKey}</p>
               ) : null}
+              {meta?.key_prefixes?.length ? (
+                <p className="mt-1 text-[10px] text-primary-400">
+                  {c.providerKeyPrefix} <span dir="ltr">{meta.key_prefixes.join(', ')}</span>
+                </p>
+              ) : null}
             </label>
           ) : null}
 
@@ -3629,15 +3717,26 @@ function ProviderModal({ open, onClose, providers, settings, onSaved, c }) {
           {notice ? <p className="text-[11px] font-semibold text-emerald-600">{notice}</p> : null}
           {error ? <p className="text-[11px] font-semibold text-rose-600">{error}</p> : null}
 
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={reset}
-              disabled={saving}
-              className="text-[11px] font-semibold text-primary-500 hover:text-primary-800 disabled:opacity-50"
-            >
-              {c.providerReset}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={testConnection}
+                disabled={saving || testing}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-accent-700 hover:text-accent-900 disabled:opacity-50"
+              >
+                {testing ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                {testing ? c.testingProvider : c.testProvider}
+              </button>
+              <button
+                type="button"
+                onClick={reset}
+                disabled={saving || testing}
+                className="text-[11px] font-semibold text-primary-500 hover:text-primary-800 disabled:opacity-50"
+              >
+                {c.providerReset}
+              </button>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"

@@ -137,7 +137,8 @@ class Settings(BaseSettings):
     #
     # Supported providers (see ``app/agent/providers.py`` for the catalogue):
     #   local, openai, gemini, claude, grok, deepseek, kimi, glm,
-    #   openrouter, mistral, qwen, groq, together, perplexity, ollama, custom
+    #   openrouter, mistral, qwen, groq, together, perplexity,
+    #   ollama, lmstudio, llamacpp, vllm, jan, koboldcpp, custom
     #
     # When the provider is "local" and no base URL is given, Ostade answers
     # from the built-in law-retrieval base only (no external call).
@@ -159,42 +160,42 @@ class Settings(BaseSettings):
     # --- OpenAI / OpenAI-compatible ---
     AGENT_OPENAI_API_KEY: str = ""
     AGENT_OPENAI_BASE_URL: str = "https://api.openai.com/v1"
-    AGENT_OPENAI_MODEL: str = "gpt-4o-mini"
+    AGENT_OPENAI_MODEL: str = "gpt-6-luna"
 
     # --- Google Gemini ---
     AGENT_GEMINI_API_KEY: str = ""
     AGENT_GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
-    AGENT_GEMINI_MODEL: str = "gemini-2.5-flash"
+    AGENT_GEMINI_MODEL: str = "gemini-4-hydrogen"
 
     # --- Anthropic Claude ---
     AGENT_CLAUDE_API_KEY: str = ""
     AGENT_CLAUDE_BASE_URL: str = "https://api.anthropic.com"
-    AGENT_CLAUDE_MODEL: str = "claude-sonnet-4-5"
+    AGENT_CLAUDE_MODEL: str = "claude-sonnet-5-5"
 
     # --- xAI Grok ---
     AGENT_GROK_API_KEY: str = ""
     AGENT_GROK_BASE_URL: str = "https://api.x.ai/v1"
-    AGENT_GROK_MODEL: str = "grok-3-mini"
+    AGENT_GROK_MODEL: str = "grok-4.7"
 
     # --- DeepSeek ---
     AGENT_DEEPSEEK_API_KEY: str = ""
     AGENT_DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
-    AGENT_DEEPSEEK_MODEL: str = "deepseek-chat"
+    AGENT_DEEPSEEK_MODEL: str = "deepseek-flash"
 
     # --- Kimi (Moonshot) ---
     AGENT_KIMI_API_KEY: str = ""
-    AGENT_KIMI_BASE_URL: str = "https://api.moonshot.cn/v1"
-    AGENT_KIMI_MODEL: str = "moonshot-v1-8k"
+    AGENT_KIMI_BASE_URL: str = "https://api.moonshot.ai/v1"
+    AGENT_KIMI_MODEL: str = "kimi-k3.1-pro"
 
     # --- Z.ai GLM ---
     AGENT_GLM_API_KEY: str = ""
-    AGENT_GLM_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4"
-    AGENT_GLM_MODEL: str = "glm-4.5-flash"
+    AGENT_GLM_BASE_URL: str = "https://api.z.ai/api/paas/v4"
+    AGENT_GLM_MODEL: str = "glm-5"
 
     # --- OpenRouter ---
     AGENT_OPENROUTER_API_KEY: str = ""
     AGENT_OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
-    AGENT_OPENROUTER_MODEL: str = "openai/gpt-4o-mini"
+    AGENT_OPENROUTER_MODEL: str = "openai/gpt-6-luna"
 
     # --- Mistral AI ---
     AGENT_MISTRAL_API_KEY: str = ""
@@ -204,7 +205,7 @@ class Settings(BaseSettings):
     # --- Qwen (Alibaba DashScope, OpenAI-compatible) ---
     AGENT_QWEN_API_KEY: str = ""
     AGENT_QWEN_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    AGENT_QWEN_MODEL: str = "qwen-plus"
+    AGENT_QWEN_MODEL: str = "qwen3.7-plus"
 
     # --- Groq ---
     AGENT_GROQ_API_KEY: str = ""

@@ -65,6 +65,15 @@ UninstallDisplayName={#MyAppName}
 
 Compression=lzma2/max
 SolidCompression=yes
+; The model-inclusive build is larger than 2,100,000,000 bytes, which both
+; requires disk spanning and conveniently keeps every output file below
+; GitHub's 2 GiB per-asset release limit. Users put all Ostade-Setup-*.bin
+; files in the same folder as the .exe and run it; Inno finds the slices.
+DiskSpanning=yes
+SlicesPerDisk=1
+; Keep each slice below GitHub's 2 GiB per-asset release limit. Inno Setup
+; 6.5+ can split a large file (the 2.5 GB model) across slices.
+DiskSliceSize=1800000000
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0

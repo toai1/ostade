@@ -14,7 +14,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.engine import answer_question, analyze_document, extract_document
+from app.agent.engine import (
+    answer_question,
+    analyze_document,
+    extract_document,
+    probe_provider,
+)
 from app.agent import citations as citation_engine
 from app.agent import corpus_search
 from app.agent import guides as guide_catalog
@@ -22,7 +27,13 @@ from app.agent import jurisdiction as jur
 from app.agent import legal_refs
 from app.agent import member_sources
 from app.agent.knowledge import DISCLAIMER, ENTRIES, JORADP
-from app.agent.providers import PROVIDERS, catalog, provider_for_key, resolve_provider
+from app.agent.providers import (
+    PROVIDERS,
+    catalog,
+    normalize_provider,
+    provider_for_key,
+    resolve_provider,
+)
 from app.agent import research as research_engine
 from app.agent import sources as source_catalog
 from app.agent.speech import (
@@ -48,6 +59,11 @@ MAX_ANALYSIS_BYTES = 60 * 1024 * 1024  # never load huge media into memory
 # the assistant never saw the material. The engine trims what it sends to the
 # model; this limit only bounds the request body.
 MAX_MESSAGE_CHARS = 30_000
+# Some vendors (notably Groq behind Cloudflare) reject script-like clients.
+_MODELS_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Ostade/1.1"
+)
 
 SAMPLE_QUESTIONS = {
     "ar": [
@@ -115,6 +131,15 @@ class AgentConfigPayload(BaseModel):
     model: Optional[str] = Field(default=None, max_length=200)
 
 
+class AgentProbePayload(BaseModel):
+    """A provider/key/model combination to test without saving it first."""
+
+    provider: str = Field(..., min_length=1, max_length=40)
+    api_key: Optional[str] = Field(default=None, max_length=500)
+    base_url: Optional[str] = Field(default=None, max_length=500)
+    model: Optional[str] = Field(default=None, max_length=200)
+
+
 async def _load_agent_row(db: AsyncSession, user: User) -> Optional[AgentSettings]:
     result = await db.execute(select(AgentSettings).where(AgentSettings.user_id == user.id))
     return result.scalar_one_or_none()
@@ -144,6 +169,35 @@ def _agent_override(row: Optional[AgentSettings]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _probe_override(
+    row: Optional[AgentSettings], payload: AgentProbePayload
+) -> Dict[str, Any]:
+    """Build a provider override from a test request plus any saved values."""
+    provider = normalize_provider(payload.provider)
+    keys = _load_keys(row)
+    if payload.api_key is not None:
+        api_key = payload.api_key.strip()
+    else:
+        api_key = str(keys.get(provider) or "")
+    same = bool(row) and normalize_provider(row.provider or "") == provider
+    saved_base = (row.base_url or "") if same and row else ""
+    saved_model = (row.model or "") if same and row else ""
+    return {
+        "provider": provider,
+        "api_key": api_key,
+        "base_url": (
+            payload.base_url.strip()
+            if payload.base_url is not None
+            else saved_base
+        ),
+        "model": (
+            payload.model.strip()
+            if payload.model is not None
+            else saved_model
+        ),
+    }
+
+
 def _mask_key(key: str) -> str:
     key = (key or "").strip()
     if not key:
@@ -158,6 +212,7 @@ def _settings_snapshot(row: Optional[AgentSettings]) -> Dict[str, Any]:
     config = resolve_provider(override)
     saved = bool(row is not None and (row.provider or "").strip())
     saved_key = str((override or {}).get("api_key") or "")
+    saved_keys = _load_keys(row)
     return {
         "provider": config.provider,
         "label": config.label,
@@ -167,6 +222,7 @@ def _settings_snapshot(row: Optional[AgentSettings]) -> Dict[str, Any]:
         "base_url": config.base_url,
         "has_key": bool(config.api_key),
         "saved_key": bool(saved_key),
+        "saved_key_providers": sorted(saved_keys),
         "using_server_key": bool(config.api_key and not saved_key),
         "key_hint": _mask_key(saved_key),
         "ready": config.ready,
@@ -504,7 +560,118 @@ async def agent_providers(current_user: User = Depends(get_current_user)):
     """Catalogue for the "bring your own key" settings screen."""
     return {
         "providers": catalog(),
-        "default_provider": (settings.AGENT_LLM_PROVIDER or "local").strip().lower(),
+        "default_provider": normalize_provider(settings.AGENT_LLM_PROVIDER or "local"),
+    }
+
+
+@router.post("/test")
+async def agent_test_provider(
+    payload: AgentProbePayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify a key/model combination with one small request.
+
+    The key is used for this check only; nothing is written to the account.
+    """
+    row = await _load_agent_row(db, current_user)
+    config = resolve_provider(_probe_override(row, payload))
+    return await probe_provider(config)
+
+
+@router.post("/models")
+async def agent_models(
+    payload: AgentProbePayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List the models a provider exposes for this key.
+
+    OpenAI-compatible vendors and local servers all use the same ``/models``
+    shape. Claude has its own Models API and Gemini lists models under
+    ``v1beta/models``; both are handled natively so the dropdown reflects what
+    the member's account can actually use instead of a stale hard-coded list.
+    """
+    row = await _load_agent_row(db, current_user)
+    config = resolve_provider(_probe_override(row, payload))
+    if not config.ready:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{config.label} needs a key, base URL and model first.",
+        )
+
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": _MODELS_USER_AGENT,
+    }
+    if config.kind == "claude":
+        base = config.base_url.rstrip("/")
+        if not base.endswith("/v1"):
+            base = f"{base}/v1"
+        headers["x-api-key"] = config.api_key
+        headers["anthropic-version"] = "2023-06-01"
+    elif config.kind == "gemini":
+        base = config.base_url.rstrip("/")
+        headers["x-goog-api-key"] = config.api_key
+    else:
+        base = _openai_base(config.base_url)
+        if config.api_key:
+            headers["Authorization"] = f"Bearer {config.api_key}"
+
+    url = f"{base}/models"
+    try:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            response = await client.get(url, headers=headers)
+        response.raise_for_status()
+        data: Any = response.json()
+    except httpx.HTTPStatusError as error:
+        detail = ""
+        try:
+            detail = (error.response.text or "")[:240]
+        except Exception:
+            pass
+        if config.api_key:
+            detail = detail.replace(config.api_key, "[key]")
+        suffix = f" {detail.strip()}" if detail.strip() else ""
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"{config.label} did not list its models (HTTP "
+                f"{error.response.status_code}).{suffix}"
+            ),
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach {config.label} to list models.",
+        )
+
+    rows = data.get("data") if isinstance(data, dict) else data
+    if config.kind == "gemini" and isinstance(data, dict):
+        rows = data.get("models")
+    models: List[str] = []
+    if isinstance(rows, list):
+        for item in rows:
+            if isinstance(item, str):
+                name = item
+            elif isinstance(item, dict):
+                # Gemini returns "models/gemini-..." plus a methods list.
+                if config.kind == "gemini":
+                    methods = item.get("supportedGenerationMethods") or []
+                    if methods and "generateContent" not in methods:
+                        continue
+                name = str(item.get("id") or item.get("name") or "").strip()
+                if name.startswith("models/"):
+                    name = name[len("models/"):]
+            else:
+                name = ""
+            if name and name not in models:
+                models.append(name)
+    return {
+        "base_url": base,
+        "models": models,
+        "provider": config.provider,
+        "model": config.model,
     }
 
 
@@ -534,6 +701,8 @@ def _openai_base(base_url: str) -> str:
     base = _clean_base_url(base_url)
     parsed = urlparse(base)
     path = (parsed.path or "").rstrip("/")
+    if path.endswith("/chat/completions"):
+        path = path[: -len("/chat/completions")].rstrip("/")
     if not path:
         path = "/v1"
     elif not path.endswith("/v1"):
@@ -603,7 +772,7 @@ async def save_agent_settings(
     Keys are only ever returned masked; sending ``api_key: null`` keeps the
     existing secret, an empty string clears it.
     """
-    provider = payload.provider.strip().lower()
+    provider = normalize_provider(payload.provider)
     if provider not in PROVIDERS:
         raise HTTPException(status_code=400, detail="Unknown provider.")
 
@@ -612,7 +781,7 @@ async def save_agent_settings(
         row = AgentSettings(user_id=current_user.id)
         db.add(row)
 
-    previous = (row.provider or "").strip().lower()
+    previous = normalize_provider(row.provider or "")
 
     # A pasted key may belong to a different catalogue entry than the one the
     # member selected (most often a Groq ``gsk_`` key in the xAI Grok field).

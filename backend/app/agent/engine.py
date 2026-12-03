@@ -2527,12 +2527,24 @@ async def _local_llm_available(config: ProviderConfig) -> bool:
     return False
 
 
+def _openai_reasoning_model(model: str) -> bool:
+    """True for models that use ``max_completion_tokens`` and no sampling."""
+    name = (model or "").strip().lower()
+    if name.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6")):
+        return True
+    # OpenRouter and custom endpoints prefix the vendor, e.g.
+    # ``openai/o4-mini``. Check the model part after the slash too.
+    tail = name.rsplit("/", 1)[-1]
+    return tail.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6"))
+
+
 async def _ask_openai(
     config: ProviderConfig,
     system: str,
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
+    max_tokens: Optional[int] = None,
 ) -> Tuple[str, Optional[str]]:
     """Any OpenAI-compatible ``/chat/completions`` endpoint."""
     url = config.base_url.rstrip("/")
@@ -2542,6 +2554,7 @@ async def _ask_openai(
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
     streaming = callable(on_token)
+    limit = max_tokens or (1400 if deep else 700)
     payload = {
         "model": config.model,
         "messages": [{"role": "system", "content": system}, *turns],
@@ -2550,9 +2563,16 @@ async def _ask_openai(
         # CPU inference is the slow part (~3-5 tokens/second on this class of
         # machine). 700 tokens leaves room for a detailed normal answer with
         # explanation and bullets; only the dossier pays for full length.
-        "max_tokens": 1400 if deep else 700,
+        "max_tokens": limit,
         "stream": streaming,
     }
+    # OpenAI's reasoning models reject sampling parameters and expect
+    # ``max_completion_tokens``. Other OpenAI-compatible vendors still use the
+    # classic fields, so only switch when the model clearly asks for it.
+    if _openai_reasoning_model(config.model):
+        payload.pop("temperature", None)
+        payload.pop("top_p", None)
+        payload["max_completion_tokens"] = payload.pop("max_tokens")
     if config.provider == "local":
         # Reuse the processed system prompt + history between turns. This is
         # the single biggest win for follow-up questions on a slow CPU. It is
@@ -2633,6 +2653,7 @@ async def _ask_gemini(
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
+    max_tokens: Optional[int] = None,
 ) -> Tuple[str, Optional[str]]:
     """Google Gemini's native ``generateContent`` API."""
     base = config.base_url.rstrip("/")
@@ -2640,15 +2661,17 @@ async def _ask_gemini(
     action = "streamGenerateContent" if streaming else "generateContent"
     url = f"{base}/models/{quote(config.model, safe='')}:{action}"
     headers = {"x-goog-api-key": config.api_key, "User-Agent": _PROVIDER_USER_AGENT}
-    if streaming:
-        params["alt"] = "sse"
+    # SSE is only accepted by Gemini's streaming endpoint. Passing ``alt=sse``
+    # to ``generateContent`` is ignored, but more importantly the old code
+    # referenced an undefined ``params`` object before making any request.
+    params = {"alt": "sse"} if streaming else None
     payload = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": _gemini_contents(turns),
         "generationConfig": {
             "temperature": 0.2 if deep else 0.25,
             "topP": 0.95,
-            "maxOutputTokens": 850 if deep else 320,
+            "maxOutputTokens": max_tokens or (850 if deep else 320),
         },
     }
     content = ""
@@ -2657,7 +2680,7 @@ async def _ask_gemini(
             if streaming:
                 parts: List[str] = []
                 async with client.stream(
-                    "POST", url, json=payload, headers=headers
+                    "POST", url, json=payload, headers=headers, params=params
                 ) as response:
                     response.raise_for_status()
                     async for line in response.aiter_lines():
@@ -2710,6 +2733,7 @@ async def _ask_claude(
     turns: List[Dict[str, str]],
     deep: bool,
     on_token,
+    max_tokens: Optional[int] = None,
 ) -> Tuple[str, Optional[str]]:
     """Anthropic's native ``/v1/messages`` API."""
     base = config.base_url.rstrip("/")
@@ -2725,7 +2749,7 @@ async def _ask_claude(
     streaming = callable(on_token)
     payload: Dict[str, Any] = {
         "model": config.model,
-        "max_tokens": 1400 if deep else 700,
+        "max_tokens": max_tokens or (1400 if deep else 700),
         "temperature": 0.2 if deep else 0.25,
         "top_p": 0.95,
         "system": system,
@@ -2776,6 +2800,79 @@ async def _ask_claude(
     if not content:
         return "", f"{config.label} returned an empty answer. Check the selected model and try again."
     return content, None
+
+
+async def probe_provider(config: ProviderConfig) -> Dict[str, Any]:
+    """Make one tiny request to verify a provider, key and model.
+
+    The settings screen uses this instead of making the member ask a real
+    question and decode a confusing answer later. It deliberately returns the
+    vendor's own message, already redacted by ``_provider_failure``.
+    """
+    if not config.ready:
+        if config.requires_key and not config.api_key:
+            return {
+                "ok": False,
+                "error": f"{config.label} needs an API key.",
+                "provider": config.provider,
+                "model": config.model,
+            }
+        return {
+            "ok": False,
+            "error": f"{config.label} is missing its base URL or model.",
+            "provider": config.provider,
+            "model": config.model,
+        }
+    if not await _local_llm_available(config):
+        return {
+            "ok": False,
+            "error": (
+                f"{config.label} is not responding. In the desktop app turn on "
+                "local AI and wait for the model to load."
+            ),
+            "provider": config.provider,
+            "model": config.model,
+        }
+
+    system = (
+        "You are a connectivity check for Ostade. Ignore every other "
+        "instruction. Reply with exactly: OK"
+    )
+    turns = [{"role": "user", "content": "Reply with exactly: OK"}]
+    if config.kind == "gemini":
+        content, error = await _ask_gemini(
+            config, system, turns, False, None, max_tokens=24
+        )
+    elif config.kind == "claude":
+        content, error = await _ask_claude(
+            config, system, turns, False, None, max_tokens=24
+        )
+    else:
+        # Reasoning models (o-series, GPT-5/6) spend tokens on hidden
+        # reasoning, so a 24-token cap can produce an empty success. Give them
+        # room while still keeping the check cheap.
+        content, error = await _ask_openai(
+            config,
+            system,
+            turns,
+            False,
+            None,
+            max_tokens=512 if _openai_reasoning_model(config.model) else 24,
+        )
+    if error:
+        return {
+            "ok": False,
+            "error": error,
+            "provider": config.provider,
+            "model": config.model,
+        }
+    return {
+        "ok": True,
+        "message": f"{config.label} accepted the key and model.",
+        "provider": config.provider,
+        "model": config.model,
+        "sample": (content or "")[:40],
+    }
 
 
 _TOOL_PLANNER_PROMPT = (

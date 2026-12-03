@@ -49,8 +49,14 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "OpenAI",
         "kind": "openai",
         "base_url": "https://api.openai.com/v1",
-        "default_model": "gpt-4o-mini",
-        "models": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini"],
+        "default_model": "gpt-6-luna",
+        "models": [
+            "gpt-6-luna",
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-terra",
+            "gpt-5.4-mini",
+        ],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -61,8 +67,14 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "Google Gemini",
         "kind": "gemini",
         "base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "gemini-2.5-flash",
-        "models": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+        "default_model": "gemini-4-hydrogen",
+        "models": [
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+        ],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -73,8 +85,13 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "Anthropic Claude",
         "kind": "claude",
         "base_url": "https://api.anthropic.com",
-        "default_model": "claude-sonnet-4-5",
-        "models": ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5", "claude-3-5-haiku-latest"],
+        "default_model": "claude-sonnet-5-5",
+        "models": [
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+        ],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -85,8 +102,14 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "xAI Grok",
         "kind": "openai",
         "base_url": "https://api.x.ai/v1",
-        "default_model": "grok-3-mini",
-        "models": ["grok-3-mini", "grok-3", "grok-4"],
+        "default_model": "grok-4.7",
+        "models": [
+            "grok-4.7",
+            "grok-4.6",
+            "grok-4.5",
+            "grok-4.3",
+            "grok-4.20-0309-reasoning",
+        ],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -98,8 +121,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "DeepSeek",
         "kind": "openai",
         "base_url": "https://api.deepseek.com",
-        "default_model": "deepseek-chat",
-        "models": ["deepseek-chat", "deepseek-reasoner"],
+        "default_model": "deepseek-flash",
+        "models": ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -109,37 +132,37 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
     "kimi": {
         "label": "Kimi (Moonshot)",
         "kind": "openai",
-        "base_url": "https://api.moonshot.cn/v1",
-        "default_model": "moonshot-v1-8k",
-        "models": ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-k2-0905-preview"],
+        "base_url": "https://api.moonshot.ai/v1",
+        "default_model": "kimi-k3.1-pro",
+        "models": ["kimi-k3.1-pro", "kimi-k3", "kimi-k2-0905-preview"],
         "requires_key": True,
         "local": False,
         "group": "cloud",
-        "docs": "https://platform.moonshot.cn/console/api-keys",
+        "docs": "https://platform.moonshot.ai/console/api-keys",
         "hint": "Create a key on the Moonshot platform.",
     },
     "glm": {
         "label": "Z.ai GLM",
         "kind": "openai",
-        "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "default_model": "glm-4.5-flash",
-        "models": ["glm-4.5-flash", "glm-4.5", "glm-4-plus"],
+        "base_url": "https://api.z.ai/api/paas/v4",
+        "default_model": "glm-5",
+        "models": ["glm-5", "glm-4.7", "glm-4.5-flash"],
         "requires_key": True,
         "local": False,
         "group": "cloud",
-        "docs": "https://open.bigmodel.cn/usercenter/apikeys",
-        "hint": "Create a key in the BigModel console.",
+        "docs": "https://z.ai/manage-apikey/apikey-list",
+        "hint": "Create a key in the Z.ai console.",
     },
     "openrouter": {
         "label": "OpenRouter",
         "kind": "openai",
         "base_url": "https://openrouter.ai/api/v1",
-        "default_model": "openai/gpt-4o-mini",
+        "default_model": "openai/gpt-6-luna",
         "models": [
-            "openai/gpt-4o-mini",
-            "anthropic/claude-sonnet-4",
-            "google/gemini-2.5-flash",
-            "deepseek/deepseek-chat",
+            "openai/gpt-6-luna",
+            "anthropic/claude-sonnet-5-5",
+            "google/gemini-4-hydrogen",
+            "deepseek/deepseek-flash",
             "meta-llama/llama-3.3-70b-instruct",
         ],
         "requires_key": True,
@@ -164,8 +187,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "label": "Qwen (Alibaba Cloud)",
         "kind": "openai",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "default_model": "qwen-plus",
-        "models": ["qwen-plus", "qwen-max", "qwen-turbo"],
+        "default_model": "qwen3.7-plus",
+        "models": ["qwen3.7-plus", "qwen4-max", "qwen-plus", "qwen-turbo"],
         "requires_key": True,
         "local": False,
         "group": "cloud",
@@ -181,7 +204,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
             "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
-            "allam-2-7b",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
         ],
         "requires_key": True,
         "local": False,
@@ -346,15 +370,53 @@ def _clean(value: Any) -> str:
 
 
 # Unambiguous key prefixes, used to route a pasted key to the service it
-# actually belongs to. xAI keys start with ``xai-`` while Groq keys start with
-# ``gsk_``; members frequently paste a Groq key into the xAI field, which the
-# vendor then rejects with a bare HTTP 400.
+# actually belongs to. Longer, more specific prefixes come first so a
+# ``sk-ant-`` key is never mistaken for an OpenAI ``sk-`` key. Bare ``sk-``
+# keys are deliberately absent: OpenAI, DeepSeek, Qwen, Moonshot and others all
+# use that shape, so guessing would create a new version of the same bug.
 KEY_PREFIX_PROVIDERS: Dict[str, str] = {
-    "gsk_": "groq",
-    "xai-": "grok",
     "sk-ant-": "claude",
     "sk-or-": "openrouter",
+    "sk-proj-": "openai",
+    "sk-svcacct-": "openai",
+    "gsk_": "groq",
+    "xai-": "grok",
+    "pplx-": "perplexity",
     "AIza": "gemini",
+    # Z.ai/BigModel keys are JWTs and start with the usual JWT header.
+    "eyJ": "glm",
+}
+
+# Older saved settings and third-party screens sometimes use these names.
+PROVIDER_ALIASES: Dict[str, str] = {
+    "xai": "grok",
+    "x-ai": "grok",
+    "google": "gemini",
+    "google-gemini": "gemini",
+    "googleai": "gemini",
+    "anthropic": "claude",
+    "moonshot": "kimi",
+    "moonshot-ai": "kimi",
+    "zhipu": "glm",
+    "z-ai": "glm",
+    "bigmodel": "glm",
+    "dashscope": "qwen",
+    "aliyun": "qwen",
+    "alibaba": "qwen",
+    "together-ai": "together",
+    "together_ai": "together",
+    "perplexity-ai": "perplexity",
+    "open-router": "openrouter",
+    "lm-studio": "lmstudio",
+    "lm_studio": "lmstudio",
+    "llama.cpp": "llamacpp",
+    "llama-cpp": "llamacpp",
+    "llama_cpp": "llamacpp",
+    "kobold": "koboldcpp",
+    "ollama-local": "ollama",
+    "v-llm": "vllm",
+    "custom-openai": "custom",
+    "openai-compatible": "custom",
 }
 
 
@@ -367,6 +429,12 @@ def provider_for_key(key: str) -> str:
         if value.startswith(prefix):
             return provider
     return ""
+
+
+def normalize_provider(provider: str) -> str:
+    """Map historical/alternative provider names to catalogue ids."""
+    value = _clean(provider).lower()
+    return PROVIDER_ALIASES.get(value, value)
 
 
 def _key_for(provider: str, override: Dict[str, Any]) -> str:
@@ -395,6 +463,14 @@ def catalog() -> List[Dict[str, Any]]:
                 "display_model": str(meta.get("display_model") or ""),
                 "docs": meta.get("docs") or "",
                 "hint": meta.get("hint") or "",
+                "key_prefixes": list(
+                    meta.get("key_prefixes")
+                    or [
+                        prefix
+                        for prefix, owner in KEY_PREFIX_PROVIDERS.items()
+                        if owner == provider_id
+                    ]
+                ),
             }
         )
     return items
@@ -412,9 +488,9 @@ def resolve_provider(override: Optional[Dict[str, Any]] = None) -> ProviderConfi
     which keeps a partial override useful.
     """
     override = override or {}
-    provider = _clean(override.get("provider")).lower()
+    provider = normalize_provider(_clean(override.get("provider")))
     if not provider:
-        provider = (settings.AGENT_LLM_PROVIDER or "local").strip().lower()
+        provider = normalize_provider(settings.AGENT_LLM_PROVIDER or "local")
     if provider not in PROVIDERS:
         provider = "local"
 
